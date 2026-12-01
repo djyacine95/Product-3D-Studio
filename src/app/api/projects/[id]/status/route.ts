@@ -1,18 +1,24 @@
 /**
  * GET /api/projects/:id/status
- * The editor calls this every few seconds while an AI model is being built.
- * When the AI is done, we copy the 3D file to our own storage (the AI
- * service's download links expire after a few days).
+ * The editor calls this every few seconds while the AI builds a model.
+ * When the AI is done, we immediately copy the 3D file and its preview
+ * image to our own storage, because the AI service's links expire quickly.
  */
 import { NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { projects } from "@/db/schema";
 import { auth } from "@/auth";
-import { getTask } from "@/lib/meshy";
-import { saveFile, isBlobConfigured } from "@/lib/storage";
+import { getModelTask } from "@/lib/ai3d";
+import { saveFile } from "@/lib/storage";
 
 type Context = { params: Promise<{ id: string }> };
+
+async function copyToStorage(url: string, name: string, contentType: string) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Download failed (${res.status})`);
+  return saveFile(name, await res.arrayBuffer(), contentType);
+}
 
 export async function GET(_request: Request, { params }: Context) {
   const session = await auth();
@@ -30,45 +36,37 @@ export async function GET(_request: Request, { params }: Context) {
     return NextResponse.json({ project });
   }
 
-  try {
-    const task = await getTask(project.aiTaskId);
-
-    if (task.status === "SUCCEEDED" && task.model_urls?.glb) {
-      let modelUrl = task.model_urls.glb;
-      if (isBlobConfigured()) {
-        const file = await fetch(modelUrl).then((r) => r.arrayBuffer());
-        modelUrl = await saveFile(`models/${project.id}.glb`, file, "model/gltf-binary");
-      }
-      const [updated] = await db
-        .update(projects)
-        .set({ status: "ready", progress: 100, modelUrl, thumbnailUrl: task.thumbnail_url, updatedAt: new Date() })
-        .where(eq(projects.id, id))
-        .returning();
-      return NextResponse.json({ project: updated });
-    }
-
-    if (task.status === "FAILED" || task.status === "CANCELED") {
-      const [updated] = await db
-        .update(projects)
-        .set({
-          status: "failed",
-          errorMessage: task.task_error?.message || "The AI could not build this model. Try clearer photos.",
-          updatedAt: new Date(),
-        })
-        .where(eq(projects.id, id))
-        .returning();
-      return NextResponse.json({ project: updated });
-    }
-
-    // Still working: save the progress so the dashboard can show it.
+  const update = async (values: Partial<typeof projects.$inferInsert>) => {
     const [updated] = await db
       .update(projects)
-      .set({ progress: task.progress ?? 0 })
+      .set({ ...values, updatedAt: new Date() })
       .where(eq(projects.id, id))
       .returning();
     return NextResponse.json({ project: updated });
+  };
+
+  try {
+    const task = await getModelTask(project.aiTaskId);
+
+    if (task.status === "success" && task.modelUrl) {
+      const modelUrl = await copyToStorage(task.modelUrl, `models/${project.id}.glb`, "model/gltf-binary");
+      const thumbnailUrl = task.previewUrl
+        ? await copyToStorage(task.previewUrl, `previews/${project.id}.png`, "image/png").catch(() => null)
+        : null;
+      return update({ status: "ready", progress: 100, modelUrl, thumbnailUrl });
+    }
+
+    if (["failed", "cancelled", "banned", "expired"].includes(task.status)) {
+      return update({
+        status: "failed",
+        errorMessage: task.error || "The AI could not build this model. Try a clearer photo.",
+      });
+    }
+
+    // Still working: save the progress so the dashboard can show it.
+    return update({ progress: task.progress });
   } catch (error) {
     console.error(error);
-    return NextResponse.json({ project }); // try again on the next poll
+    return NextResponse.json({ project }); // try again on the next check
   }
 }

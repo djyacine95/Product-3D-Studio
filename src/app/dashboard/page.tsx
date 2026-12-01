@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { desc, eq } from "drizzle-orm";
-import { Plus, Sparkles, Box } from "lucide-react";
+import { Plus, Box } from "lucide-react";
+import { ProjectCard } from "@/components/project-card";
 import { db } from "@/db";
 import { projects } from "@/db/schema";
 import { requireUser } from "@/lib/current-user";
@@ -26,7 +27,7 @@ export default async function DashboardPage() {
           <h1 className="text-3xl font-bold">My products</h1>
           <p className="mt-1 text-sm text-muted">
             {usage.plan.name} plan, {usage.projectCount} of {limit} products
-            {usage.plan.aiPerMonth > 0 && `, ${usage.aiThisMonth} of ${usage.plan.aiPerMonth} AI builds this month`}
+            {usage.plan.aiPerMonth > 0 && `, ${usage.aiThisMonth} of ${usage.plan.aiPerMonth} AI 3D models this month`}
           </p>
         </div>
         {usage.canCreateProject ? (
@@ -51,33 +52,20 @@ export default async function DashboardPage() {
         </div>
       ) : (
         <ul className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {list.map((p) => {
-            const preview = p.thumbnailUrl ?? p.images.front;
-            return (
-              <li key={p.id}>
-                <Link href={`/studio/${p.id}`} className="panel group block overflow-hidden hover:border-primary">
-                  <div className="aspect-[4/3] bg-lilac">
-                    {preview && (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={preview} alt="" className="h-full w-full object-cover" />
-                    )}
-                  </div>
-                  <div className="flex items-center justify-between gap-2 p-4">
-                    <div>
-                      <p className="font-semibold text-ink group-hover:text-primary">{p.name}</p>
-                      <p className="text-xs text-muted">Edited {p.updatedAt.toLocaleDateString()}</p>
-                    </div>
-                    {p.mode === "ai" && (
-                      <span className="flex items-center gap-1 rounded-full bg-lilac px-2.5 py-1 text-xs font-semibold text-primary">
-                        <Sparkles className="size-3" />
-                        {p.status === "processing" ? `Building ${p.progress}%` : p.status === "failed" ? "Failed" : "AI"}
-                      </span>
-                    )}
-                  </div>
-                </Link>
-              </li>
-            );
-          })}
+          {list.map((p) => (
+            <ProjectCard
+              key={p.id}
+              project={{
+                id: p.id,
+                name: p.name,
+                mode: p.mode,
+                status: p.status,
+                progress: p.progress,
+                preview: p.thumbnailUrl ?? p.images.front ?? null,
+                updatedAt: p.updatedAt.toLocaleDateString(),
+              }}
+            />
+          ))}
         </ul>
       )}
     </div>

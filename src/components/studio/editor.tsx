@@ -54,6 +54,12 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
     setSaveState("dirty");
   }
 
+  // null = back to the original colors; a hex color = paint the product in it
+  function pickColor(color: string | null) {
+    setSettings((s) => (color ? { ...s, color, showPhotos: false } : { ...s, color: "#ffffff", showPhotos: true }));
+    setSaveState("dirty");
+  }
+
   // ---- AI projects: ask the server for progress every 5 seconds ----
   useEffect(() => {
     if (project.status !== "processing") return;
@@ -104,13 +110,24 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
 
   return (
     <div className="mx-auto max-w-7xl px-5 py-6">
-      <Link href="/dashboard" className="inline-flex items-center gap-1 text-sm text-muted hover:text-primary">
-        <ArrowLeft className="size-4" /> My products
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link href="/dashboard" className="inline-flex items-center gap-1 text-sm text-muted hover:text-primary">
+          <ArrowLeft className="size-4" /> My products
+        </Link>
+        <div className="flex gap-2">
+          <button onClick={save} disabled={saveState !== "dirty"} className="btn-primary py-2">
+            {saveState === "saving" ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+            {saveState === "saved" ? "Saved" : saveState === "saving" ? "Saving…" : "Save changes"}
+          </button>
+          <button onClick={remove} className="btn-ghost py-2 hover:border-danger hover:text-danger">
+            <Trash2 className="size-4" /> Delete
+          </button>
+        </div>
+      </div>
 
-      <div className="mt-3 grid gap-6 lg:grid-cols-[1fr_340px]">
+      <div className="mt-3 grid gap-5 md:grid-cols-[minmax(0,1fr)_300px] lg:grid-cols-[minmax(0,1fr)_340px]">
         {/* ---------------- 3D view ---------------- */}
-        <div className="panel relative h-[60vh] overflow-hidden lg:h-[calc(100vh-9rem)]">
+        <div className="panel relative h-[55vh] overflow-hidden md:h-[calc(100vh-10rem)]">
           {ready ? (
             <ProductScene
               settings={settings}
@@ -124,7 +141,7 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
               <div className="w-full max-w-xs">
                 <Loader2 className="mx-auto size-8 animate-spin text-primary" />
                 <p className="mt-4 font-semibold text-ink">AI is building your 3D model</p>
-                <p className="mt-1 text-sm text-muted">This usually takes 2–5 minutes. You can leave this page.</p>
+                <p className="mt-1 text-sm text-muted">This usually takes 1–3 minutes. You can leave this page and come back.</p>
                 <div className="mt-5 h-2 overflow-hidden rounded-full bg-lilac">
                   <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${project.progress}%` }} />
                 </div>
@@ -136,7 +153,7 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
               <div className="max-w-sm">
                 <p className="font-semibold text-danger">The model could not be built</p>
                 <p className="mt-1 text-sm">{project.errorMessage}</p>
-                <p className="mt-3 text-sm">Try again with sharper photos on a plain background.</p>
+                <p className="mt-3 text-sm">Delete it and try again with a sharper, well-lit photo.</p>
               </div>
             </div>
           )}
@@ -160,7 +177,10 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
         </div>
 
         {/* ---------------- Controls ---------------- */}
-        <aside className="panel space-y-6 p-5 lg:max-h-[calc(100vh-9rem)] lg:overflow-y-auto">
+        <aside className="panel space-y-6 p-5 md:max-h-[calc(100vh-10rem)] md:overflow-y-auto">
+          <p className="rounded-xl bg-lilac px-3 py-2 text-xs text-ink md:hidden">
+            Edit your product with the controls below. Changes show on the 3D model right away.
+          </p>
           <div>
             <label htmlFor="name" className="field-label">Product name</label>
             <input
@@ -176,22 +196,37 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
 
           <Group title="Color">
             <div className="flex flex-wrap gap-2">
-              {COLOR_SWATCHES.map((c) => (
-                <button
-                  key={c}
-                  aria-label={`Color ${c}`}
-                  onClick={() => update("color", c)}
-                  className={`size-8 rounded-full border-2 ${settings.color === c ? "border-primary ring-2 ring-primary/30" : "border-line"}`}
-                  style={{ background: c }}
-                />
-              ))}
-              <label className="relative grid size-8 cursor-pointer place-items-center rounded-full border-2 border-dashed border-line text-xs font-bold text-muted" title="Pick any color">
+              <button
+                onClick={() => pickColor(null)}
+                aria-pressed={settings.showPhotos}
+                className={`h-8 rounded-full border-2 px-3 text-xs font-semibold ${
+                  settings.showPhotos ? "border-primary bg-lilac text-primary" : "border-line text-body hover:border-primary"
+                }`}
+              >
+                Original
+              </button>
+              {COLOR_SWATCHES.map((c) => {
+                const active = !settings.showPhotos && settings.color === c;
+                return (
+                  <button
+                    key={c}
+                    aria-label={`Color ${c}`}
+                    aria-pressed={active}
+                    onClick={() => pickColor(c)}
+                    className={`size-8 rounded-full border-2 ${active ? "border-primary ring-2 ring-primary/30" : "border-line"}`}
+                    style={{ background: c }}
+                  />
+                );
+              })}
+              <label
+                className="relative grid size-8 cursor-pointer place-items-center rounded-full border-2 border-dashed border-line text-xs font-bold text-muted"
+                title="Pick any color"
+              >
                 +
-                <input type="color" value={settings.color} onChange={(e) => update("color", e.target.value)} className="sr-only" />
+                <input type="color" value={settings.color} onChange={(e) => pickColor(e.target.value)} className="sr-only" />
               </label>
             </div>
-            <Toggle label="Use the colors from my photos" checked={settings.showPhotos} onChange={(v) => update("showPhotos", v)} />
-            <p className="text-xs text-muted">Turn photos off to see the product in one solid color.</p>
+            <p className="text-xs text-muted">Original keeps the real colors. A color repaints the whole product.</p>
           </Group>
 
           <Group title="Finish">
@@ -227,10 +262,6 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
           </Group>
 
           <div className="space-y-2 border-t border-line pt-5">
-            <button onClick={save} disabled={saveState !== "dirty"} className="btn-primary w-full">
-              {saveState === "saving" ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
-              {saveState === "saved" ? "All changes saved" : saveState === "saving" ? "Saving…" : "Save changes"}
-            </button>
             <button
               onClick={() => sceneRef.current && download(sceneRef.current.screenshot(), `${slug(name)}.png`)}
               disabled={!ready}
@@ -247,9 +278,6 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
                 <Lock className="size-4" /> 3D file download on Pro
               </Link>
             )}
-            <button onClick={remove} className="btn w-full text-danger hover:bg-danger/10">
-              <Trash2 className="size-4" /> Delete product
-            </button>
           </div>
         </aside>
       </div>

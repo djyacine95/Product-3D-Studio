@@ -11,7 +11,7 @@ import { projects } from "@/db/schema";
 import { getCurrentUser } from "@/lib/current-user";
 import { getUsage } from "@/lib/usage";
 import { DEFAULT_SETTINGS, VIEW_SLOTS } from "@/lib/settings";
-import { createTask, isAiConfigured } from "@/lib/meshy";
+import { createModelTask, isAiConfigured } from "@/lib/ai3d";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -65,22 +65,17 @@ export async function POST(request: Request) {
 
   // ---- AI mode ----
   if (!isAiConfigured()) {
-    return NextResponse.json({ error: "AI reconstruction is not set up on this server." }, { status: 503 });
+    return NextResponse.json({ error: "AI 3D is not set up yet: add TRIPO_API_KEY to your environment variables." }, { status: 503 });
   }
   if (!usage.canUseAi) {
     return NextResponse.json(
-      { error: `You have used all AI reconstructions in your ${usage.plan.name} plan this month.` },
+      { error: `You have used all AI 3D models in your ${usage.plan.name} plan this month.` },
       { status: 403 }
     );
   }
 
-  // Send the main four views first (the AI service accepts up to 4 photos).
-  const ordered = (["front", "back", "left", "right", "top", "bottom"] as const)
-    .map((slot) => images[slot])
-    .filter((url): url is string => Boolean(url));
-
   try {
-    const taskId = await createTask(ordered);
+    const taskId = await createModelTask(images);
     const [project] = await db
       .insert(projects)
       .values({
@@ -97,6 +92,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ project });
   } catch (error) {
     console.error(error);
-    return NextResponse.json({ error: "The AI service could not start. Try again in a minute." }, { status: 502 });
+    const message = error instanceof Error ? error.message : "";
+    return NextResponse.json(
+      { error: `The AI service could not start. ${message || "Try again in a minute."}` },
+      { status: 502 }
+    );
   }
 }

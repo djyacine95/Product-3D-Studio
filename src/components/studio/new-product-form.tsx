@@ -1,21 +1,22 @@
 "use client";
 /**
- * Step 1 of the studio: upload photos, name the product, pick how to build it.
+ * Step 1 of the studio: add photos, name the product, pick how to build it.
+ * Only ONE photo is required. Extra angles are optional.
  */
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ImagePlus, Loader2, X, Zap, Sparkles } from "lucide-react";
+import { ImagePlus, Loader2, X, Sparkles, Shapes } from "lucide-react";
 import { uploadProductPhoto } from "@/lib/image";
 import { VIEW_LABELS, VIEW_SLOTS, VIEW_TIPS, type ProductImages, type ViewSlot } from "@/lib/settings";
 
-const REQUIRED: ViewSlot[] = ["front", "back", "top", "bottom"];
+const EXTRA_SLOTS = VIEW_SLOTS.filter((s) => s !== "front");
 
 export function NewProductForm({ aiAvailable, aiReason }: { aiAvailable: boolean; aiReason: string }) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [images, setImages] = useState<ProductImages>({});
   const [uploading, setUploading] = useState<Partial<Record<ViewSlot, boolean>>>({});
-  const [mode, setMode] = useState<"photo" | "ai">("photo");
+  const [mode, setMode] = useState<"photo" | "ai">(aiAvailable ? "ai" : "photo");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -38,6 +39,14 @@ export function NewProductForm({ aiAvailable, aiReason }: { aiAvailable: boolean
     }
   }
 
+  function removeImage(slot: ViewSlot) {
+    setImages((imgs) => {
+      const copy = { ...imgs };
+      delete copy[slot];
+      return copy;
+    });
+  }
+
   async function create() {
     setSaving(true);
     setError("");
@@ -55,37 +64,37 @@ export function NewProductForm({ aiAvailable, aiReason }: { aiAvailable: boolean
     router.push(`/studio/${json.project.id}`);
   }
 
-  const missing = REQUIRED.filter((s) => !images[s]);
   const busy = Object.values(uploading).some(Boolean);
+  const slotProps = (slot: ViewSlot) => ({
+    label: VIEW_LABELS[slot],
+    tip: VIEW_TIPS[slot],
+    url: images[slot],
+    loading: uploading[slot],
+    onFile: (f?: File) => handleFile(slot, f),
+    onRemove: () => removeImage(slot),
+  });
 
   return (
-    <div className="mt-8 space-y-8">
+    <div className="mt-8 space-y-10">
       {/* ---------- Photos ---------- */}
-      <section>
-        <h2 className="text-lg font-bold">Photos</h2>
-        <p className="text-sm text-muted">
-          Front, back, top and bottom are needed. Adding the left or right side gives a much better shape.
-          We remove the background automatically, so only your product is kept.
-        </p>
-        <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
-          {VIEW_SLOTS.map((slot) => (
-            <PhotoSlot
-              key={slot}
-              label={VIEW_LABELS[slot]}
-              tip={VIEW_TIPS[slot]}
-              optional={!REQUIRED.includes(slot)}
-              url={images[slot]}
-              loading={uploading[slot]}
-              onFile={(f) => handleFile(slot, f)}
-              onRemove={() =>
-                setImages((imgs) => {
-                  const copy = { ...imgs };
-                  delete copy[slot];
-                  return copy;
-                })
-              }
-            />
-          ))}
+      <section className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+        <div>
+          <h2 className="text-lg font-bold">Main photo</h2>
+          <p className="text-sm text-muted">The whole product, well lit. A slight angle from the front works best.</p>
+          <div className="mt-3">
+            <PhotoSlot {...slotProps("front")} large />
+          </div>
+        </div>
+        <div>
+          <h2 className="text-lg font-bold">More angles (optional)</h2>
+          <p className="text-sm text-muted">
+            They don&apos;t need to be perfect. Back, left and right help the AI get the shape exactly right.
+          </p>
+          <div className="mt-3 grid grid-cols-3 gap-3">
+            {EXTRA_SLOTS.map((slot) => (
+              <PhotoSlot key={slot} {...slotProps(slot)} />
+            ))}
+          </div>
         </div>
       </section>
 
@@ -98,7 +107,7 @@ export function NewProductForm({ aiAvailable, aiReason }: { aiAvailable: boolean
           id="name"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. Jasmine tea box"
+          placeholder="e.g. Purple phone stand"
           maxLength={80}
           className="w-full rounded-xl border border-line bg-card px-4 py-2.5 outline-none focus:border-primary"
         />
@@ -109,19 +118,23 @@ export function NewProductForm({ aiAvailable, aiReason }: { aiAvailable: boolean
         <h2 className="text-lg font-bold">How should we build it?</h2>
         <div className="mt-3 grid gap-4 sm:grid-cols-2" role="radiogroup">
           <ModeOption
-            selected={mode === "photo"}
-            onSelect={() => setMode("photo")}
-            icon={<Zap className="size-5" />}
-            title="Instant 3D"
-            text="Builds the shape from the outline in each photo, right in your browser. Ready in seconds, on every plan."
-          />
-          <ModeOption
             selected={mode === "ai"}
             onSelect={() => aiAvailable && setMode("ai")}
             disabled={!aiAvailable}
             icon={<Sparkles className="size-5" />}
-            title="AI 3D"
-            text={aiAvailable ? "AI rebuilds every detail, including hollow parts. Takes 2–5 minutes." : aiReason}
+            title="AI 3D model (recommended)"
+            text={
+              aiAvailable
+                ? "A complete, realistic 3D model from your photo, ready in 1–3 minutes."
+                : aiReason
+            }
+          />
+          <ModeOption
+            selected={mode === "photo"}
+            onSelect={() => setMode("photo")}
+            icon={<Shapes className="size-5" />}
+            title="Quick outline shape"
+            text="Free and instant, but rough. Needs photos from the side and top, taken straight on."
           />
         </div>
       </section>
@@ -129,13 +142,11 @@ export function NewProductForm({ aiAvailable, aiReason }: { aiAvailable: boolean
       {error && <p className="text-sm font-medium text-danger">{error}</p>}
 
       <div className="flex flex-wrap items-center gap-4">
-        <button onClick={create} disabled={missing.length > 0 || busy || saving} className="btn-primary px-6 py-3">
+        <button onClick={create} disabled={!images.front || busy || saving} className="btn-primary px-6 py-3">
           {saving && <Loader2 className="size-4 animate-spin" />}
-          {mode === "ai" ? "Build with AI" : "Build 3D model"}
+          {mode === "ai" ? "Create 3D model" : "Build quick shape"}
         </button>
-        {missing.length > 0 && (
-          <p className="text-sm text-muted">Still needed: {missing.map((s) => VIEW_LABELS[s].toLowerCase()).join(", ")}</p>
-        )}
+        {!images.front && <p className="text-sm text-muted">Add the main photo to continue.</p>}
       </div>
     </div>
   );
@@ -144,13 +155,13 @@ export function NewProductForm({ aiAvailable, aiReason }: { aiAvailable: boolean
 function PhotoSlot(props: {
   label: string;
   tip: string;
-  optional: boolean;
   url?: string;
   loading?: boolean;
+  large?: boolean;
   onFile: (f?: File) => void;
   onRemove: () => void;
 }) {
-  const { label, tip, optional, url, loading, onFile, onRemove } = props;
+  const { label, tip, url, loading, large, onFile, onRemove } = props;
   return (
     <div className="relative">
       <label
@@ -165,7 +176,7 @@ function PhotoSlot(props: {
       >
         {url ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={url} alt={`${label} photo, background removed`} className="h-full w-full object-contain p-3" />
+          <img src={url} alt={`${label}, background removed`} className="h-full w-full object-contain p-3" />
         ) : loading ? (
           <>
             <Loader2 className="size-6 animate-spin text-primary" />
@@ -173,12 +184,9 @@ function PhotoSlot(props: {
           </>
         ) : (
           <>
-            <ImagePlus className="size-7 text-primary" />
-            <span className="mt-2 font-semibold text-ink">
-              {label}
-              {optional && <span className="font-normal text-muted"> (optional)</span>}
-            </span>
-            <span className="mt-1 px-3 text-center text-xs text-muted">{tip}</span>
+            <ImagePlus className={large ? "size-10 text-primary" : "size-6 text-primary"} />
+            <span className={`mt-2 font-semibold text-ink ${large ? "text-base" : "text-xs"}`}>{label}</span>
+            {large && <span className="mt-1 px-4 text-center text-xs text-muted">Click or drop a photo. {tip}</span>}
           </>
         )}
         <input

@@ -4,14 +4,14 @@
  * We save this object in the database (projects.settings) as JSON.
  */
 
-// The photo slots a user can fill. front/back/top/bottom are the main four,
-// left/right are optional extras.
-export const VIEW_SLOTS = ["front", "back", "top", "bottom", "left", "right"] as const;
+// The photo slots a user can fill. Only "front" is required.
+// AI 3D uses front/back/left/right; the quick outline shape also uses top/bottom.
+export const VIEW_SLOTS = ["front", "back", "left", "right", "top", "bottom"] as const;
 export type ViewSlot = (typeof VIEW_SLOTS)[number];
 export type ProductImages = Partial<Record<ViewSlot, string>>;
 
 export const VIEW_LABELS: Record<ViewSlot, string> = {
-  front: "Front",
+  front: "Main photo",
   back: "Back",
   top: "Top",
   bottom: "Bottom",
@@ -89,10 +89,10 @@ export function withDefaults(s?: (Partial<EditorSettings> & { shape?: string }) 
 
 /** Tips shown under each photo slot on the upload page. */
 export const VIEW_TIPS: Record<ViewSlot, string> = {
-  front: "Straight in front, at the product's height",
-  back: "Walk around it: straight behind",
-  top: "From above, front of the product facing you",
-  bottom: "Tip it backwards and shoot from below",
+  front: "The whole product, well lit, on a plain surface",
+  back: "From behind",
   left: "From its left side",
   right: "From its right side",
+  top: "From above",
+  bottom: "From below",
 };

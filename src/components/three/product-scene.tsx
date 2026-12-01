@@ -303,8 +303,11 @@ function AiModel({ url, settings }: { url: string; settings: EditorSettings }) {
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh) return;
       const original = mesh.userData.originalMaterial as THREE.MeshStandardMaterial;
-      const material = makeMaterial(settings, original.map);
+      const hasVertexColors = Boolean(mesh.geometry.getAttribute("color"));
+      const material = makeMaterial(settings, original.map, hasVertexColors);
       if (settings.showPhotos) {
+        // Keep the model's own base color, tinted by the chosen color
+        if (original.color) material.color.copy(original.color).multiply(new THREE.Color(settings.color));
         material.normalMap = original.normalMap ?? null;
         material.roughnessMap = original.roughnessMap ?? null;
         material.metalnessMap = original.metalnessMap ?? null;

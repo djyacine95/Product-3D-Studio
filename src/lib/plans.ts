@@ -12,7 +12,7 @@ export type Plan = {
   price: number; // USD per month, for display only
   description: string;
   maxProjects: number; // Infinity = unlimited
-  aiPerMonth: number; // AI 3D reconstructions per month
+  aiPerMonth: number; // AI 3D models per month (each costs you about $0.30 at Tripo)
   canExportGlb: boolean; // download the 3D file
   features: string[];
   stripePriceId?: string; // set from environment variables
@@ -25,11 +25,11 @@ export const PLANS: Record<PlanId, Plan> = {
     price: 0,
     description: "Try it out with a few products.",
     maxProjects: 3,
-    aiPerMonth: 0,
+    aiPerMonth: 2,
     canExportGlb: false,
     features: [
       "3 saved products",
-      "Instant photo-to-3D models",
+      "2 AI 3D models / month",
       "Change colors, finish and size",
       "Download PNG images",
     ],
@@ -40,11 +40,11 @@ export const PLANS: Record<PlanId, Plan> = {
     price: 9,
     description: "For online sellers and small shops.",
     maxProjects: Infinity,
-    aiPerMonth: 15,
+    aiPerMonth: 20,
     canExportGlb: true,
     features: [
       "Unlimited saved products",
-      "15 AI 3D reconstructions / month",
+      "20 AI 3D models / month",
       "Download 3D files (.glb)",
       "Everything in Free",
     ],
@@ -56,11 +56,11 @@ export const PLANS: Record<PlanId, Plan> = {
     price: 29,
     description: "For teams with large catalogs.",
     maxProjects: Infinity,
-    aiPerMonth: 60,
+    aiPerMonth: 80,
     canExportGlb: true,
     features: [
       "Unlimited saved products",
-      "60 AI 3D reconstructions / month",
+      "80 AI 3D models / month",
       "Download 3D files (.glb)",
       "Everything in Pro",
     ],

@@ -19,7 +19,7 @@ This README is also a **step-by-step course**. If you are a student, follow it f
 7. [Step 3: Create the database (Neon)](#step-3-create-the-database-neon)
 8. [Step 4: Set up "Sign in with Google"](#step-4-set-up-sign-in-with-google)
 9. [Step 5: Set up subscriptions (Stripe)](#step-5-set-up-subscriptions-stripe)
-10. [Step 6: Optional: AI 3D models and file storage](#step-6-optional-ai-3d-models-and-file-storage)
+10. [Step 6: AI 3D models (Tripo) and file storage](#step-6-ai-3d-models-tripo-and-file-storage)
 11. [Step 7: Run the app on your computer](#step-7-run-the-app-on-your-computer)
 12. [Step 8: Put your code on GitHub](#step-8-put-your-code-on-github)
 13. [Step 9: Deploy to Vercel (put it online)](#step-9-deploy-to-vercel-put-it-online)
@@ -34,10 +34,10 @@ This README is also a **step-by-step course**. If you are a student, follow it f
 
 | Feature | How it works |
 | --- | --- |
-| **Upload photos** | Add a photo for the front, back, top and bottom (left and right are optional). |
+| **Upload photos** | One main photo is enough. Back, left and right photos are optional and improve accuracy. |
 | **Background removal** | A small AI model running in the browser cuts the product out of every photo. |
-| **Instant 3D** | The product's 3D shape is built from its outlines in the photos ("visual hull"). Free, in seconds. |
-| **AI 3D** (paid plans) | Photos are sent to an AI service (Meshy) that rebuilds the real shape of the product. |
+| **AI 3D model** | An AI service (Tripo) creates a complete, textured 3D model from the photo, including the sides you didn't photograph. Takes 1–3 minutes. |
+| **Quick outline shape** | A free, instant fallback: the shape is built from the product's outlines in several photos ("visual hull"). Rougher. |
 | **Edit the 3D model** | Change color, finish (matte, satin, glossy, metallic, glass), size, lighting and background. |
 | **Download** | Save a PNG picture, or (paid plans) a `.glb` 3D file you can use in other apps. |
 | **Sign in with Google** | No passwords to manage. Users click one button. |
@@ -62,7 +62,7 @@ Don't worry if you don't know these yet. Each one is explained when we use it.
 | **Drizzle ORM** | Lets us talk to the database with TypeScript | Easier and safer than writing raw SQL |
 | **Stripe** | An online payments service | Handles cards, monthly billing and cancellations |
 | **Vercel Blob** | File storage | Stores uploaded photos and 3D files |
-| **Meshy API** (optional) | An AI service that makes 3D models from photos | Powers the "AI 3D" feature |
+| **Tripo API** | An AI service that makes 3D models from photos | Powers the "AI 3D model" feature |
 | **Vercel** | A hosting service | Puts our app on the internet for free |
 
 ---
@@ -82,7 +82,7 @@ Don't worry if you don't know these yet. Each one is explained when we use it.
             │  /api/upload        → saves photos  ──► Vercel Blob                            │
             │  /api/projects      → saves projects ──► PostgreSQL database                   │
             │  /api/stripe/*      → payments  ──► Stripe                                     │
-            │  /api/projects/…/status → asks the AI if the model is ready ──► Meshy          │
+            │  /api/projects/…/status → asks the AI if the model is ready ──► Tripo          │
             └────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -90,8 +90,8 @@ Don't worry if you don't know these yet. Each one is explained when we use it.
 
 1. The user clicks **Sign in** → Google asks "Do you allow Turnable to see your name and email?" → the user is logged in and a row is created in the `user` table.
 2. On **New product**, they choose photos. In the browser, an AI model **removes the background** of each photo, then the cut-out is sent to `/api/upload`, which stores it and returns a URL.
-3. They click **Build 3D model**. The server saves a **project** (name + photo URLs + default settings) in the database.
-4. The **editor** page loads the cut-outs and **builds the 3D shape** from their outlines (`src/lib/hull.ts`), then paints it with the photo colors.
+3. They click **Create 3D model**. The server sends the photo to the **Tripo AI** and saves a **project** (name + photo URLs + task ID) in the database.
+4. The **editor** page checks every few seconds until the AI is done, then shows the 3D model (a `.glb` file).
 5. When the user changes the color or size, React updates the `settings` object and the 3D view redraws instantly. **Save changes** sends the settings to the server.
 6. To upgrade, the user picks a plan → our server asks Stripe for a **checkout page** → the user pays on Stripe → Stripe calls our **webhook** → we update the user's plan in the database.
 
@@ -312,31 +312,34 @@ A **webhook** is Stripe calling *our* server to say "this user just paid" or "th
 
 ---
 
-## Step 6: Optional: AI 3D models and file storage
+## Step 6: AI 3D models (Tripo) and file storage
 
-The app works without these two. Add them when you're ready.
+### AI 3D models (Tripo)
+
+This is what turns a photo into a real 3D model. The AI imagines the sides you didn't photograph, so **one photo is enough**.
+
+1. Go to **https://platform.tripo3d.ai** and sign up.
+2. Open **API Keys** and create a key. Copy it into `.env.local`:
+   ```
+   TRIPO_API_KEY=tsk_...
+   ```
+3. Add credits on the **Billing** page. One textured model costs about **30 credits ($0.30)**; the minimum top-up is $1.
+4. Restart the app (`Ctrl + C`, then `npm run dev`).
+
+How many AI models each plan gets per month is set by `aiPerMonth` in `src/lib/plans.ts` (Free: 2, Pro: 20, Studio: 80). Remember that **you** pay Tripo for every model your users create, so keep these numbers below what the plan price covers.
+
+> 📚 **Learn:** AI building takes minutes, so it can't happen in one request. Look at `src/lib/ai3d.ts` and `src/app/api/projects/[id]/status/route.ts`:
+> 1. We send the photo to Tripo and **start** a task. Tripo gives us a task ID.
+> 2. The editor **asks every 5 seconds** "is it done?" (this is called *polling*).
+> 3. When it's done, we **immediately copy** the 3D file to our own storage, because Tripo's download links expire after a few minutes.
 
 ### File storage (Vercel Blob)
 
-Without it, photos are saved **inside the database** as text ("data URLs"). That's OK for learning, but slow for real use. In production, use Vercel Blob:
+On your computer, photos and 3D files are saved in a `.uploads` folder inside the project (it's ignored by Git). **Vercel can't keep files on its own disk**, so for the live site you need Vercel Blob:
 
 1. In Vercel, open your project → **Storage** → **Create** → **Blob** → connect it to your project.
 2. Vercel adds `BLOB_READ_WRITE_TOKEN` to your project automatically.
-3. To use it on your computer too, copy the token from **Storage → your store → .env.local tab** into your `.env.local`.
-
-### AI 3D reconstruction (Meshy)
-
-1. Create an account at https://www.meshy.ai and open the **API** page of the developer platform.
-2. Create an API key and put it in `.env.local`:
-   ```
-   MESHY_API_KEY=msy_...
-   ```
-3. AI building uses paid credits on Meshy. Our app only lets **Pro** and **Studio** users use it, with a monthly limit (see `aiPerMonth` in `src/lib/plans.ts`).
-
-> 📚 **Learn:** AI building takes minutes, so it can't happen in one request. Look at `src/lib/meshy.ts` and `src/app/api/projects/[id]/status/route.ts`:
-> 1. We **start** a task and get a task ID.
-> 2. The editor **asks every 5 seconds** "is it done?" (this is called *polling*).
-> 3. When it's done, we copy the 3D file to our storage and show it.
+3. (Optional) To use it on your computer too, copy the token from **Storage → your store → .env.local tab** into your `.env.local`.
 
 ---
 
@@ -352,7 +355,7 @@ Open http://localhost:3000 in your browser. 🎉
 
 1. Play with the 3D bottle on the home page (colors and finishes).
 2. Click **Sign in** → sign in with Google.
-3. Click **New product** → add your photos (see the tips below) → **Build 3D model**.
+3. Click **New product** → add one photo (see the tips below) → **Create 3D model**. Wait 1–3 minutes.
 4. In the editor, change the color, finish and size → **Save changes**.
 5. Click **Download image (PNG)**.
 6. Go to **Pricing** → **Choose Pro** → pay with the test card `4242 4242 4242 4242`.
@@ -360,15 +363,17 @@ Open http://localhost:3000 in your browser. 🎉
 
 > 🛑 To stop the app, press `Ctrl + C` in the terminal.
 
-**📸 Tips for photos that give a good 3D shape**
+**📸 Tips for a good 3D model**
 
-- Put the product on a **plain surface**, with space around it, so the background is easy to remove.
-- Shoot each side **straight on**, from the product's height. Avoid photographing from above at an angle.
-- **Add the left or right side photo.** It is what gives the product its real depth.
-- **Top:** shoot from above with the front of the product facing you. **Bottom:** tip the product backwards and shoot from below.
-- Keep the **whole product** in the frame, and keep the product's position the same between photos.
+- **One photo is enough.** Show the whole product, well lit, with a slight angle from the front.
+- Use a **plain surface** with space around the product. The background is removed automatically.
+- Extra photos (back, left, right) are **optional** and don't need to be perfectly aligned. They help the AI get hidden parts right.
+- After each upload you see the cut-out on a checkered background. If part of the product is missing, take that photo again.
 
-After each upload you see the cut-out on a checkered background. If part of the product is missing, take that photo again.
+**✏️ Editing and deleting**
+
+- In the editor, the controls are on the right (below the model on phones). **Original** keeps the real colors; any color swatch repaints the whole product. Click **Save changes** at the top.
+- **Delete** is at the top of the editor, and on every product card in **My products** (the trash icon).
 
 **Useful commands**
 
@@ -427,7 +432,7 @@ Add each line from your `.env.local` (name on the left, value on the right):
 | `STRIPE_PRICE_PRO` | `price_...` |
 | `STRIPE_PRICE_STUDIO` | `price_...` |
 | `STRIPE_WEBHOOK_SECRET` | leave empty for now, we'll add it in 9.4 |
-| `MESHY_API_KEY` | (optional) |
+| `TRIPO_API_KEY` | your Tripo API key |
 
 > 💡 Tip: you can paste your whole `.env.local` into the first field. Vercel splits it into lines for you. Don't add `AUTH_TRUST_HOST` or `NEXT_PUBLIC_APP_URL=http://localhost:3000` on Vercel.
 
@@ -507,7 +512,7 @@ A small AI model, **U²-Net** (`public/models/u2netp.onnx`, 4.5 MB), finds the m
 2. The model returns a **mask**: bright where the product is, dark where the background is.
 3. Keep the biggest blob, make the background transparent, crop around the product, and save a PNG.
 
-### 5. Building the 3D shape: `src/lib/hull.ts`
+### 5. The free "quick outline shape": `src/lib/hull.ts`
 
 This is the most interesting file. It uses a classic computer-vision idea called the **visual hull**:
 
@@ -516,7 +521,7 @@ This is the most interesting file. It uses a classic computer-vision idea called
 3. **Surface Nets** turns the voxels into a triangle **mesh**, and smoothing removes the "Lego" steps.
 4. **Painting:** every point of the surface takes its color from the photo that looks at it most directly.
 
-> 🧠 The limit of this method: it can only see outlines, so a hollow (like the inside of a cup) gets filled in. That's what the AI 3D option is for.
+> 🧠 The limits of this method: the photos must be taken straight on and line up with each other, and it can only see outlines, so a hollow (like the inside of a cup) gets filled in. That's why the AI 3D model is the recommended option, and this one is the free fallback.
 
 ### 6. The 3D scene: `src/components/three/product-scene.tsx`
 
@@ -584,7 +589,9 @@ Start with the easy ones:
 | "Manage billing" does nothing | Activate the Customer Portal in Stripe (Step 5.3). |
 | I changed environment variables on Vercel but nothing changed | Redeploy. Variables only apply to new deployments. |
 | The 3D view is empty | Your browser or computer may have WebGL turned off. Try another browser, and check the browser console (F12) for errors. |
-| "AI 3D" is greyed out | Add `MESHY_API_KEY`, and make sure you're on the Pro or Studio plan. |
+| "AI 3D model" is greyed out | Add `TRIPO_API_KEY` to `.env.local` (or Vercel) and restart the app. If it says you used all your models, wait for next month or upgrade. |
+| "The AI service could not start" | Check your Tripo key and that your Tripo account has credits. |
+| The AI model has a wrong shape | Use a sharper photo with the whole product visible, or add back/left/right photos. |
 | "We couldn't find the product in this photo" | Use a plainer background and make the product fill more of the photo. |
 | The 3D shape has missing parts | One photo's cut-out is missing that part, or the photos were taken from different heights. Retake that photo straight on. |
 | Old products look like a plain block | They were uploaded before background removal existed. Create them again. |

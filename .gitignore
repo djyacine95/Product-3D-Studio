@@ -44,3 +44,6 @@ next-env.d.ts
 
 # copied from node_modules by scripts/copy-ort.mjs
 /public/ort
+
+# photos and 3D files saved locally when Vercel Blob is not set up
+/.uploads

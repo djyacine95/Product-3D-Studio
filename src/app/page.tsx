@@ -6,11 +6,11 @@ import { auth } from "@/auth";
 const STEPS = [
   {
     title: "Photograph your product",
-    text: "Take a picture of the front, back, top and bottom. A phone camera and a plain background are enough.",
+    text: "One clear photo from your phone is enough. Extra angles from the back or sides are optional.",
   },
   {
     title: "Get a 3D model",
-    text: "Turnable removes the backgrounds and builds the product's 3D shape from its outlines, in seconds. On paid plans, AI adds every fine detail.",
+    text: "We remove the background and AI builds a complete, textured 3D model in 1–3 minutes.",
   },
   {
     title: "Restyle and share",
@@ -28,11 +28,11 @@ export default async function HomePage() {
       <section className="mx-auto grid max-w-6xl items-center gap-10 px-5 py-14 md:grid-cols-[1fr_1.1fr] md:py-20">
         <div>
           <h1 className="text-4xl leading-[1.05] font-bold sm:text-5xl lg:text-6xl">
-            Four product photos in. A 3D model you can restyle out.
+            One product photo in. A 3D model you can restyle out.
           </h1>
           <p className="mt-5 max-w-md text-lg">
-            Upload the front, back, top and bottom of any product. We cut it out of the background and build its 3D
-            shape. Spin it, recolor it and try new finishes before you ever make a sample.
+            Take a photo of any product. AI builds the complete 3D model, even the sides you didn&apos;t photograph.
+            Spin it, recolor it and try new finishes before you ever make a sample.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Link href={startHref} className="btn-primary px-6 py-3 text-base">
@@ -70,7 +70,7 @@ export default async function HomePage() {
       {/* ---------- Pricing ---------- */}
       <section className="mx-auto max-w-6xl px-5 py-16">
         <h2 className="text-3xl font-bold">Plans</h2>
-        <p className="mt-2 max-w-xl">Start free. Upgrade when you need AI-built shapes and 3D file downloads.</p>
+        <p className="mt-2 max-w-xl">Start free. Upgrade when you need more AI 3D models and 3D file downloads.</p>
         <div className="mt-8">
           <PricingTable signedIn={Boolean(session)} />
         </div>

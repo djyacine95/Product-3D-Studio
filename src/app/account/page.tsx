@@ -47,7 +47,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
               <dd>{user.currentPeriodEnd.toLocaleDateString()}</dd>
             </>
           )}
-          <dt className="text-muted">AI builds</dt>
+          <dt className="text-muted">AI 3D models</dt>
           <dd>
             {usage.aiThisMonth} of {usage.plan.aiPerMonth} used this month
           </dd>
