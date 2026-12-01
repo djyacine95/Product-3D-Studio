@@ -12,7 +12,8 @@
  *    use your account's quota (without it, your server's IP address is used).
  *  - The demo is shared with everyone, so it can be busy or briefly offline.
  *
- * Steps: 1. "/preprocess_image" crops and centers the photo (no GPU)
+ * Steps: 0. "/start_session" creates our temporary folder on the demo
+ *        1. "/preprocess_image" crops and centers the photo (no GPU)
  *        2. "/generate_and_extract_glb" builds the 3D model and returns a .glb file
  */
 import "server-only";
@@ -56,6 +57,14 @@ export async function generateFreeModel(
   }
 
   try {
+    // 0. Start a session. The demo's web page does this when it opens: it
+    //    creates a temporary folder where the 3D file will be saved. API
+    //    callers never "open the page", so we must call it ourselves,
+    //    otherwise the demo fails with "FileNotFoundError".
+    await client.predict("/start_session", {}).catch(() => {
+      // Some versions of the demo don't have this step; that's fine.
+    });
+
     // 1. Prepare the photo (our photos already have their background removed)
     const { data, contentType } = await readSavedFile(photoUrl);
     const photo = new Blob([new Uint8Array(data)], { type: contentType || "image/png" });
