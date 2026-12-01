@@ -1,7 +1,7 @@
 "use client";
 /** The live 3D product on the home page. Visitors can recolor it right away. */
 import { useEffect, useState } from "react";
-import type * as THREE from "three";
+import type { Silhouette } from "@/lib/hull";
 import { ProductScene } from "./three/scene-loader";
 import { DEFAULT_SETTINGS, FINISHES, type Finish, type ViewSlot } from "@/lib/settings";
 
@@ -14,20 +14,20 @@ const DEMO_COLORS = [
 ];
 
 export function HeroDemo() {
-  const [textures, setTextures] = useState<Partial<Record<ViewSlot, THREE.Texture>>>();
+  const [silhouettes, setSilhouettes] = useState<Partial<Record<ViewSlot, Silhouette>>>();
   const [color, setColor] = useState("#ffffff");
   const [finish, setFinish] = useState<Finish>("satin");
 
   useEffect(() => {
-    import("./three/demo-textures").then((m) => setTextures(m.createDemoTextures()));
+    import("./three/demo-silhouettes").then((m) => setSilhouettes(m.createDemoSilhouettes()));
   }, []);
 
-  const settings = { ...DEFAULT_SETTINGS, color, finish, background: "#e6e9fa", width: 0.9, height: 1.3, depth: 0.55 };
+  const settings = { ...DEFAULT_SETTINGS, color, finish, background: "#e6e9fa" };
 
   return (
     <div className="panel overflow-hidden">
       <div className="aspect-square w-full sm:aspect-[5/4]">
-        {textures && <ProductScene settings={settings} textures={textures} />}
+        {silhouettes && <ProductScene settings={settings} silhouettes={silhouettes} />}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
         <div className="flex gap-2" role="radiogroup" aria-label="Product color">

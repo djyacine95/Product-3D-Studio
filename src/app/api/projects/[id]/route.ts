@@ -17,10 +17,9 @@ const UpdateProject = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   settings: z
     .object({
-      shape: z.enum(["box", "cylinder"]),
-      width: z.number().min(0.1).max(5),
-      height: z.number().min(0.1).max(5),
-      depth: z.number().min(0.05).max(5),
+      width: z.number().min(0.2).max(3),
+      height: z.number().min(0.2).max(3),
+      depth: z.number().min(0.2).max(3),
       color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
       showPhotos: z.boolean(),
       finish: z.enum(["matte", "satin", "glossy", "metallic", "glass"]),

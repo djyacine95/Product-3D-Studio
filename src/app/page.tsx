@@ -10,7 +10,7 @@ const STEPS = [
   },
   {
     title: "Get a 3D model",
-    text: "Turnable wraps your photos into a 3D model in seconds. On paid plans, AI rebuilds the real shape.",
+    text: "Turnable removes the backgrounds and builds the product's 3D shape from its outlines, in seconds. On paid plans, AI adds every fine detail.",
   },
   {
     title: "Restyle and share",
@@ -31,8 +31,8 @@ export default async function HomePage() {
             Four product photos in. A 3D model you can restyle out.
           </h1>
           <p className="mt-5 max-w-md text-lg">
-            Upload the front, back, top and bottom of any product. Spin it, recolor it and try new finishes before
-            you ever make a sample.
+            Upload the front, back, top and bottom of any product. We cut it out of the background and build its 3D
+            shape. Spin it, recolor it and try new finishes before you ever make a sample.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Link href={startHref} className="btn-primary px-6 py-3 text-base">

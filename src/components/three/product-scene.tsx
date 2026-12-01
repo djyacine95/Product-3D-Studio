@@ -3,7 +3,8 @@
  * THE 3D SCENE
  * ------------
  * Built with react-three-fiber (React + Three.js).
- *  - <PhotoModel>  builds a box or cylinder and puts one photo on each face.
+ *  - <PhotoModel>  builds the product's 3D shape from the cut-out photos
+ *                  (see src/lib/hull.ts for how the shape is calculated).
  *  - <AiModel>     loads a .glb file made by the AI service.
  * Both read the same `settings` object, so the editor controls work for both.
  */
@@ -13,24 +14,28 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { ContactShadows, Environment, Lightformer, OrbitControls, useGLTF } from "@react-three/drei";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { FINISHES, type EditorSettings, type Lighting, type ProductImages, type ViewSlot } from "@/lib/settings";
+import { buildHull, type HullMesh, type Silhouette } from "@/lib/hull";
 
 export type SceneHandle = {
   exportGlb: () => Promise<Blob>;
   screenshot: () => string; // PNG as a data URL
 };
 
-type Textures = Partial<Record<ViewSlot, THREE.Texture>>;
+type Silhouettes = Partial<Record<ViewSlot, Silhouette>>;
+
+export type BuildInfo = { usedBackgroundRemoval: boolean };
 
 type Props = {
   settings: EditorSettings;
-  images?: ProductImages; // photo URLs (photo mode)
-  textures?: Textures; // ready-made textures (used by the home page demo)
+  images?: ProductImages; // cut-out photo URLs (photo mode)
+  silhouettes?: Silhouettes; // ready-made pixels (used by the home page demo)
   modelUrl?: string | null; // .glb URL (AI mode)
   handleRef?: RefObject<SceneHandle | null>;
   controls?: boolean;
+  onBuilt?: (info: BuildInfo) => void; // called when the 3D shape is ready
 };
 
-export default function ProductScene({ settings, images, textures, modelUrl, handleRef, controls = true }: Props) {
+export default function ProductScene({ settings, images, silhouettes, modelUrl, handleRef, controls = true, onBuilt }: Props) {
   return (
     <Canvas
       shadows
@@ -44,7 +49,14 @@ export default function ProductScene({ settings, images, textures, modelUrl, han
 
       <Suspense fallback={null}>
         <StudioLights lighting={settings.lighting} />
-        <ModelGroup settings={settings} images={images} textures={textures} modelUrl={modelUrl} handleRef={handleRef} />
+        <ModelGroup
+          settings={settings}
+          images={images}
+          silhouettes={silhouettes}
+          modelUrl={modelUrl}
+          handleRef={handleRef}
+          onBuilt={onBuilt}
+        />
         <ContactShadows position={[0, -0.85, 0]} opacity={0.35} scale={8} blur={2.4} far={3} />
       </Suspense>
 
@@ -120,7 +132,7 @@ function StudioLights({ lighting }: { lighting: Lighting }) {
 }
 
 /** Wraps the model in a group so we can export it, and exposes export/screenshot. */
-function ModelGroup({ settings, images, textures, modelUrl, handleRef }: Omit<Props, "controls">) {
+function ModelGroup({ settings, images, silhouettes, modelUrl, handleRef, onBuilt }: Omit<Props, "controls">) {
   const group = useRef<THREE.Group>(null);
   const { gl, scene, camera } = useThree();
 
@@ -144,7 +156,7 @@ function ModelGroup({ settings, images, textures, modelUrl, handleRef }: Omit<Pr
       {modelUrl ? (
         <AiModel url={modelUrl} settings={settings} />
       ) : (
-        <PhotoModel settings={settings} images={images} textures={textures} />
+        <PhotoModel settings={settings} images={images} silhouettes={silhouettes} onBuilt={onBuilt} />
       )}
     </group>
   );
@@ -153,11 +165,12 @@ function ModelGroup({ settings, images, textures, modelUrl, handleRef }: Omit<Pr
 // ------------------------------------------------------------------
 // Shared: create one material from the settings
 // ------------------------------------------------------------------
-function makeMaterial(settings: EditorSettings, map?: THREE.Texture | null) {
+function makeMaterial(settings: EditorSettings, map?: THREE.Texture | null, vertexColors = false) {
   const finish = FINISHES[settings.finish];
   return new THREE.MeshPhysicalMaterial({
-    color: settings.color,
+    color: settings.color, // multiplies the photo colors, like a tint
     map: settings.showPhotos ? map ?? null : null,
+    vertexColors: settings.showPhotos && vertexColors,
     roughness: finish.roughness,
     metalness: finish.metalness,
     transmission: finish.transmission ?? 0,
@@ -168,96 +181,95 @@ function makeMaterial(settings: EditorSettings, map?: THREE.Texture | null) {
 }
 
 // ------------------------------------------------------------------
-// Photo mode
+// Photo mode: build the shape from the cut-out photos
 // ------------------------------------------------------------------
 
-/** Loads photo URLs as Three.js textures. */
-function useImageTextures(images?: ProductImages): Textures {
-  const [loaded, setLoaded] = useState<Textures>({});
+/** Loads a photo URL and returns its pixels. */
+async function loadPixels(url: string): Promise<Silhouette> {
+  const img = new Image();
+  img.crossOrigin = "anonymous"; // needed to read pixels of images stored on another domain
+  img.src = url;
+  await img.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(img, 0, 0);
+  return ctx.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+/** Loads the photos and runs the shape builder. */
+function useHull(images?: ProductImages, silhouettes?: Silhouettes) {
+  const [mesh, setMesh] = useState<HullMesh | null>(null);
   const key = JSON.stringify(images ?? {});
 
   useEffect(() => {
-    if (!images) return;
     let cancelled = false;
-    const loader = new THREE.TextureLoader();
-    loader.setCrossOrigin("anonymous");
-    const result: Textures = {};
-
-    Promise.all(
-      Object.entries(images).map(async ([slot, url]) => {
-        if (!url) return;
-        const texture = await loader.loadAsync(url);
-        texture.colorSpace = THREE.SRGBColorSpace;
-        texture.anisotropy = 8;
-        result[slot as ViewSlot] = texture;
-      })
-    ).then(() => !cancelled && setLoaded(result));
-
+    (async () => {
+      let pixels: Silhouettes = silhouettes ?? {};
+      if (!silhouettes && images) {
+        const entries = await Promise.all(
+          Object.entries(images).map(async ([slot, url]) => [slot, url ? await loadPixels(url) : undefined] as const)
+        );
+        pixels = Object.fromEntries(entries);
+      }
+      // Give the browser a moment to show the page before the heavy math starts
+      await new Promise((r) => setTimeout(r, 30));
+      if (!cancelled) setMesh(buildHull(pixels));
+    })().catch((error) => console.error("Could not build the 3D shape", error));
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, silhouettes]);
 
-  return loaded;
+  return mesh;
 }
 
-function PhotoModel({ settings, images, textures }: { settings: EditorSettings; images?: ProductImages; textures?: Textures }) {
-  const fromUrls = useImageTextures(textures ? undefined : images);
-  const tex = textures ?? fromUrls;
+const BASE_HEIGHT = 1.5; // scene units for a product at 100% size
 
-  // Box faces in Three.js order: right, left, top, bottom, front, back
-  const boxMaterials = useMemo(
-    () => [tex.right, tex.left, tex.top, tex.bottom, tex.front, tex.back].map((t) => makeMaterial(settings, t)),
-    [tex, settings]
-  );
+function PhotoModel({
+  settings,
+  images,
+  silhouettes,
+  onBuilt,
+}: {
+  settings: EditorSettings;
+  images?: ProductImages;
+  silhouettes?: Silhouettes;
+  onBuilt?: (info: BuildInfo) => void;
+}) {
+  const mesh = useHull(images, silhouettes);
 
-  // Cylinder: the side shows front + back photos side by side
-  const sideTexture = useMemo(() => wrapAroundTexture(tex.front, tex.back), [tex.front, tex.back]);
-  const cylinderMaterials = useMemo(
-    () => [makeMaterial(settings, sideTexture), makeMaterial(settings, tex.top), makeMaterial(settings, tex.bottom)],
-    [settings, sideTexture, tex.top, tex.bottom]
-  );
+  // Turn the raw numbers into a Three.js geometry
+  const geometry = useMemo(() => {
+    if (!mesh) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
+    g.setAttribute("normal", new THREE.BufferAttribute(mesh.normals, 3));
+    g.setAttribute("color", new THREE.BufferAttribute(mesh.colors, 3));
+    g.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
+    g.computeBoundingBox();
+    return g;
+  }, [mesh]);
 
-  // Clean up GPU memory when materials change
-  useEffect(() => () => boxMaterials.forEach((m) => m.dispose()), [boxMaterials]);
-  useEffect(() => () => cylinderMaterials.forEach((m) => m.dispose()), [cylinderMaterials]);
+  useEffect(() => {
+    if (mesh) onBuilt?.({ usedBackgroundRemoval: mesh.usedBackgroundRemoval });
+  }, [mesh, onBuilt]);
 
-  const { width, height, depth } = settings;
-  // Keep the product standing on the "floor" (y = -0.85)
-  const y = -0.85 + height / 2;
+  const material = useMemo(() => makeMaterial(settings, null, true), [settings]);
+  useEffect(() => () => material.dispose(), [material]);
+  useEffect(() => () => geometry?.dispose(), [geometry]);
 
-  if (settings.shape === "cylinder") {
-    return (
-      <mesh position={[0, y, 0]} scale={[1, 1, depth / width]} material={cylinderMaterials} castShadow>
-        <cylinderGeometry args={[width / 2, width / 2, height, 64]} />
-      </mesh>
-    );
-  }
+  if (!geometry) return null;
+
+  const sx = BASE_HEIGHT * settings.width, sy = BASE_HEIGHT * settings.height, sz = BASE_HEIGHT * settings.depth;
+  // Stand the product on the "floor" (y = -0.85)
+  const y = -0.85 - geometry.boundingBox!.min.y * sy;
+
   return (
-    <mesh position={[0, y, 0]} material={boxMaterials} castShadow>
-      <boxGeometry args={[width, height, depth]} />
-    </mesh>
+    <mesh geometry={geometry} material={material} position={[0, y, 0]} scale={[sx, sy, sz]} castShadow />
   );
-}
-
-/** Joins front and back photos into one long image that wraps around a cylinder. */
-function wrapAroundTexture(front?: THREE.Texture, back?: THREE.Texture) {
-  if (!front) return null;
-  const f = front.image as HTMLImageElement | HTMLCanvasElement;
-  const b = (back?.image ?? f) as HTMLImageElement | HTMLCanvasElement;
-  const h = 512;
-  const canvas = document.createElement("canvas");
-  canvas.width = h * 2;
-  canvas.height = h;
-  const ctx = canvas.getContext("2d")!;
-  ctx.drawImage(f, 0, 0, h, h);
-  ctx.drawImage(b, h, 0, h, h);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.offset.x = 0.25; // center the front photo on the side facing the camera
-  return texture;
 }
 
 // ------------------------------------------------------------------
@@ -267,13 +279,13 @@ function AiModel({ url, settings }: { url: string; settings: EditorSettings }) {
   const gltf = useGLTF(url);
 
   // Copy the model so our changes don't affect the cached original,
-  // and scale it so its biggest side is 1.6 units.
+  // and scale it so its biggest side is BASE_HEIGHT units.
   const { model, baseScale, offset } = useMemo(() => {
     const model = gltf.scene.clone(true);
     const box = new THREE.Box3().setFromObject(model);
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
-    const baseScale = 1.6 / Math.max(size.x, size.y, size.z);
+    const baseScale = BASE_HEIGHT / Math.max(size.x, size.y, size.z);
     const offset = new THREE.Vector3(-center.x, -box.min.y, -center.z).multiplyScalar(baseScale);
     model.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {

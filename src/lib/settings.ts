@@ -19,17 +19,16 @@ export const VIEW_LABELS: Record<ViewSlot, string> = {
   right: "Right side",
 };
 
-export type Shape = "box" | "cylinder";
 export type Finish = "matte" | "satin" | "glossy" | "metallic" | "glass";
 export type Lighting = "studio" | "city" | "apartment" | "park";
 
 export type EditorSettings = {
-  shape: Shape; // only for photo projects
-  width: number; // size in "units" (1 = 1 meter in the scene)
+  // Size multipliers: 1 = the proportions measured from the photos
+  width: number;
   height: number;
   depth: number;
   color: string; // product color (hex)
-  showPhotos: boolean; // true = photos on the faces, false = solid color only
+  showPhotos: boolean; // true = colors from the photos, false = solid color only
   finish: Finish;
   background: string;
   lighting: Lighting;
@@ -38,10 +37,9 @@ export type EditorSettings = {
 };
 
 export const DEFAULT_SETTINGS: EditorSettings = {
-  shape: "box",
   width: 1,
-  height: 1.4,
-  depth: 0.6,
+  height: 1,
+  depth: 1,
   color: "#ffffff",
   showPhotos: true,
   finish: "satin",
@@ -78,6 +76,23 @@ export const COLOR_SWATCHES = [
 ];
 
 /** Merge saved settings with the defaults, so old projects never miss a field. */
-export function withDefaults(s?: Partial<EditorSettings> | null): EditorSettings {
-  return { ...DEFAULT_SETTINGS, ...(s ?? {}) };
+export function withDefaults(s?: (Partial<EditorSettings> & { shape?: string }) | null): EditorSettings {
+  const saved = { ...(s ?? {}) };
+  // Projects from the first version stored box sizes (and a "shape").
+  // Sizes are now multipliers, so reset them for those old projects.
+  if ("shape" in saved) {
+    delete saved.shape;
+    saved.width = saved.height = saved.depth = 1;
+  }
+  return { ...DEFAULT_SETTINGS, ...saved };
 }
+
+/** Tips shown under each photo slot on the upload page. */
+export const VIEW_TIPS: Record<ViewSlot, string> = {
+  front: "Straight in front, at the product's height",
+  back: "Walk around it: straight behind",
+  top: "From above, front of the product facing you",
+  bottom: "Tip it backwards and shoot from below",
+  left: "From its left side",
+  right: "From its right side",
+};

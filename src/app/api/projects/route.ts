@@ -88,8 +88,7 @@ export async function POST(request: Request) {
         name,
         mode,
         images,
-        // AI models already have their own colors, so start with photos "on".
-        settings: { ...DEFAULT_SETTINGS, width: 1, height: 1, depth: 1 },
+        settings: DEFAULT_SETTINGS,
         status: "processing",
         progress: 0,
         aiTaskId: taskId,

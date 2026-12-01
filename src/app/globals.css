@@ -59,6 +59,12 @@
 @utility panel {
   @apply rounded-2xl border border-line bg-card;
 }
+/* Gray squares behind transparent images, like in photo editors */
+@utility checkerboard {
+  background-color: #fff;
+  background-image: conic-gradient(#e9ecf6 25%, transparent 0 50%, #e9ecf6 0 75%, transparent 0);
+  background-size: 18px 18px;
+}
 @utility field-label {
   @apply mb-1.5 block text-sm font-semibold text-ink;
 }

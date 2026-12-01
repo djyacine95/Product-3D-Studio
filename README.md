@@ -35,7 +35,8 @@ This README is also a **step-by-step course**. If you are a student, follow it f
 | Feature | How it works |
 | --- | --- |
 | **Upload photos** | Add a photo for the front, back, top and bottom (left and right are optional). |
-| **Instant 3D** | Photos are placed on the faces of a 3D box or bottle shape. Ready in seconds. |
+| **Background removal** | A small AI model running in the browser cuts the product out of every photo. |
+| **Instant 3D** | The product's 3D shape is built from its outlines in the photos ("visual hull"). Free, in seconds. |
 | **AI 3D** (paid plans) | Photos are sent to an AI service (Meshy) that rebuilds the real shape of the product. |
 | **Edit the 3D model** | Change color, finish (matte, satin, glossy, metallic, glass), size, lighting and background. |
 | **Download** | Save a PNG picture, or (paid plans) a `.glb` 3D file you can use in other apps. |
@@ -55,6 +56,7 @@ Don't worry if you don't know these yet. Each one is explained when we use it.
 | **TypeScript** | JavaScript with types | Catches many mistakes before you run the code |
 | **Tailwind CSS** | Styling with small class names like `p-4 text-lg` | Fast styling without writing big CSS files |
 | **Three.js** + **React Three Fiber** | 3D graphics in the browser | Draws and animates our 3D product |
+| **ONNX Runtime Web** + **U²-Net** | Runs a small AI model in the browser | Removes the background from product photos, for free |
 | **Auth.js** (NextAuth) | A login library | Handles "Sign in with Google" securely |
 | **PostgreSQL** (on **Neon**) | A database | Stores users, subscriptions and projects |
 | **Drizzle ORM** | Lets us talk to the database with TypeScript | Easier and safer than writing raw SQL |
@@ -87,9 +89,9 @@ Don't worry if you don't know these yet. Each one is explained when we use it.
 **A user's journey:**
 
 1. The user clicks **Sign in** → Google asks "Do you allow Turnable to see your name and email?" → the user is logged in and a row is created in the `user` table.
-2. On **New product**, they choose photos. The browser **shrinks** each photo, then sends it to `/api/upload`, which stores it and returns a URL.
+2. On **New product**, they choose photos. In the browser, an AI model **removes the background** of each photo, then the cut-out is sent to `/api/upload`, which stores it and returns a URL.
 3. They click **Build 3D model**. The server saves a **project** (name + photo URLs + default settings) in the database.
-4. The **editor** page loads the project. Three.js puts each photo on one face of a 3D box.
+4. The **editor** page loads the cut-outs and **builds the 3D shape** from their outlines (`src/lib/hull.ts`), then paints it with the photo colors.
 5. When the user changes the color or size, React updates the `settings` object and the 3D view redraws instantly. **Save changes** sends the settings to the server.
 6. To upgrade, the user picks a plan → our server asks Stripe for a **checkout page** → the user pays on Stripe → Stripe calls our **webhook** → we update the user's plan in the database.
 
@@ -122,7 +124,11 @@ Product-3D-Studio/
 │   │   ├── schema.ts            ← Our database tables, written in TypeScript
 │   │   └── index.ts             ← The database connection
 │   ├── lib/                     ← Helper code (plans, settings, Stripe, AI, storage)
+│   │   ├── cutout.ts            ← Removes photo backgrounds in the browser
+│   │   └── hull.ts              ← Builds the 3D shape from the cut-out photos
 │   └── auth.ts                  ← Login configuration
+├── public/models/u2netp.onnx    ← The small background-removal AI model (4.5 MB)
+├── scripts/copy-ort.mjs         ← Copies the model runtime into public/ort after npm install
 ├── .env.example                 ← List of secret keys the app needs (copy to .env.local)
 ├── drizzle.config.ts            ← Database tool configuration
 └── package.json                 ← List of libraries and commands
@@ -344,15 +350,25 @@ Open http://localhost:3000 in your browser. 🎉
 
 **Try the whole flow:**
 
-1. Play with the 3D tea box on the home page (colors and finishes).
+1. Play with the 3D bottle on the home page (colors and finishes).
 2. Click **Sign in** → sign in with Google.
-3. Click **New product** → add 4 photos → **Build 3D model**.
+3. Click **New product** → add your photos (see the tips below) → **Build 3D model**.
 4. In the editor, change the color, finish and size → **Save changes**.
 5. Click **Download image (PNG)**.
 6. Go to **Pricing** → **Choose Pro** → pay with the test card `4242 4242 4242 4242`.
 7. Back on **Account**, your plan now says **Pro**, and **Download 3D file (GLB)** is unlocked in the editor.
 
 > 🛑 To stop the app, press `Ctrl + C` in the terminal.
+
+**📸 Tips for photos that give a good 3D shape**
+
+- Put the product on a **plain surface**, with space around it, so the background is easy to remove.
+- Shoot each side **straight on**, from the product's height. Avoid photographing from above at an angle.
+- **Add the left or right side photo.** It is what gives the product its real depth.
+- **Top:** shoot from above with the front of the product facing you. **Bottom:** tip the product backwards and shoot from below.
+- Keep the **whole product** in the frame, and keep the product's position the same between photos.
+
+After each upload you see the cut-out on a checkered background. If part of the product is missing, take that photo again.
 
 **Useful commands**
 
@@ -483,36 +499,47 @@ const list = await db.select().from(projects).where(eq(projects.userId, user.id)
 2. `uploadImage()` sends it to `/api/upload` with `FormData`.
 3. The server checks the user is logged in, checks the file type and size, then saves it with `saveFile()` (`src/lib/storage.ts`).
 
-### 4. The 3D scene: `src/components/three/product-scene.tsx`
+### 4. Removing the background: `src/lib/cutout.ts`
 
-This is the most interesting file. Key ideas:
+A small AI model, **U²-Net** (`public/models/u2netp.onnx`, 4.5 MB), finds the main object in a photo. We run it **in the browser** with ONNX Runtime Web, so it costs nothing and needs no server:
+
+1. Shrink the photo to 320×320 pixels (the size the model expects) and turn it into numbers.
+2. The model returns a **mask**: bright where the product is, dark where the background is.
+3. Keep the biggest blob, make the background transparent, crop around the product, and save a PNG.
+
+### 5. Building the 3D shape: `src/lib/hull.ts`
+
+This is the most interesting file. It uses a classic computer-vision idea called the **visual hull**:
+
+1. Fill a box with tiny cubes (**voxels**, like 3D pixels).
+2. **Carve:** throw away every voxel that falls outside the product's outline in the front photo, then the side photo, then the top photo. What's left is the product's shape.
+3. **Surface Nets** turns the voxels into a triangle **mesh**, and smoothing removes the "Lego" steps.
+4. **Painting:** every point of the surface takes its color from the photo that looks at it most directly.
+
+> 🧠 The limit of this method: it can only see outlines, so a hollow (like the inside of a cup) gets filled in. That's what the AI 3D option is for.
+
+### 6. The 3D scene: `src/components/three/product-scene.tsx`
 
 - `<Canvas>` creates a 3D world. Inside it we add a **camera**, **lights** and a **mesh** (a 3D object).
-- A mesh = **geometry** (the shape) + **material** (how its surface looks).
-- `<boxGeometry args={[width, height, depth]} />` makes a box. A box has 6 faces, so we give it **6 materials**, each with one photo as its `map` (texture):
-  ```ts
-  // Three.js face order: right, left, top, bottom, front, back
-  [tex.right, tex.left, tex.top, tex.bottom, tex.front, tex.back].map((t) => makeMaterial(settings, t))
-  ```
+- A mesh = **geometry** (the shape from `hull.ts`) + **material** (how its surface looks).
 - `makeMaterial()` turns our simple settings into real material values:
-  `color` tints the photo, `roughness` controls matte vs shiny, `metalness` makes it look like metal.
-- For the **bottle** shape we glue the front and back photos side by side on a canvas and wrap them around a cylinder.
+  `color` tints the photo colors, `roughness` controls matte vs shiny, `metalness` makes it look like metal.
 - `<OrbitControls>` lets you turn and zoom with the mouse. `autoRotate` spins it.
 - **AI models** are `.glb` files, loaded with `useGLTF(url)`. We go through every part of the model (`traverse`) and replace its material, so the same color and finish controls work.
 - **Downloads:** `GLTFExporter` converts the 3D object into a `.glb` file; `canvas.toDataURL()` takes a PNG screenshot.
 
 > ⚠️ 3D only works in the browser, so `scene-loader.tsx` loads it with `dynamic(..., { ssr: false })`.
 
-### 5. The editor: `src/components/studio/editor.tsx`
+### 7. The editor: `src/components/studio/editor.tsx`
 
 All editor options live in **one object**, `settings` (see `src/lib/settings.ts`). Every control calls `update("color", "#5b5bd6")`, React re-renders, and the 3D scene picks up the new value. This pattern ("one state object → many controls → one view") is used in lots of real apps.
 
-### 6. Plans and limits: `src/lib/plans.ts` + `src/lib/usage.ts`
+### 8. Plans and limits: `src/lib/plans.ts` + `src/lib/usage.ts`
 
 - `plans.ts` describes each plan: price, max products, AI builds per month, and whether GLB export is allowed.
 - `usage.ts` counts what the user has used. The API checks these limits **on the server** before creating a project. Never trust only the browser: anyone can change JavaScript in their browser!
 
-### 7. Payments: `src/app/api/stripe/*`
+### 9. Payments: `src/app/api/stripe/*`
 
 ```
 User clicks "Choose Pro"
@@ -524,7 +551,7 @@ User clicks "Choose Pro"
    → user returns to /account and sees the new plan
 ```
 
-### 8. Colors and fonts: `src/app/globals.css`
+### 10. Colors and fonts: `src/app/globals.css`
 
 All colors are defined once in the `@theme` block (`--color-primary`, `--color-aqua`...). Change a value there and the whole app updates. Fonts are installed from npm (`@fontsource-variable/...`), so the app doesn't need to download them while building.
 
@@ -558,6 +585,9 @@ Start with the easy ones:
 | I changed environment variables on Vercel but nothing changed | Redeploy. Variables only apply to new deployments. |
 | The 3D view is empty | Your browser or computer may have WebGL turned off. Try another browser, and check the browser console (F12) for errors. |
 | "AI 3D" is greyed out | Add `MESHY_API_KEY`, and make sure you're on the Pro or Studio plan. |
+| "We couldn't find the product in this photo" | Use a plainer background and make the product fill more of the photo. |
+| The 3D shape has missing parts | One photo's cut-out is missing that part, or the photos were taken from different heights. Retake that photo straight on. |
+| Old products look like a plain block | They were uploaded before background removal existed. Create them again. |
 
 ---
 
@@ -572,6 +602,13 @@ Start with the easy ones:
 - **Mesh / Geometry / Material / Texture:** the 3D object / its shape / its surface look / an image painted on it.
 - **GLB:** a single-file 3D format that works in most 3D tools, game engines and websites.
 - **Deploy:** put your app on a server so anyone on the internet can use it.
+
+---
+
+## Credits
+
+- Background removal model: **U²-Net** (u2netp) by Xuebin Qin et al., Apache-2.0 license.
+- Model runtime: **ONNX Runtime Web** by Microsoft, MIT license.
 
 ---
 

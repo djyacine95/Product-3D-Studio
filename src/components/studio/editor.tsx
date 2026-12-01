@@ -3,12 +3,12 @@
  * Step 2 of the studio: the 3D editor.
  * Left: the live 3D view. Right: controls that change `settings`.
  */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Download, Image as ImageIcon, Loader2, Lock, Save, Trash2, ArrowLeft } from "lucide-react";
 import { ProductScene } from "@/components/three/scene-loader";
-import type { SceneHandle } from "@/components/three/product-scene";
+import type { BuildInfo, SceneHandle } from "@/components/three/product-scene";
 import {
   COLOR_SWATCHES,
   FINISHES,
@@ -45,6 +45,8 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
   const [settings, setSettings] = useState(initial.settings);
   const [name, setName] = useState(initial.name);
   const [saveState, setSaveState] = useState<"saved" | "dirty" | "saving">("saved");
+  const [build, setBuild] = useState<BuildInfo | null>(null);
+  const onBuilt = useCallback((info: BuildInfo) => setBuild(info), []);
 
   // Update one setting, e.g. update("color", "#5b5bd6")
   function update<K extends keyof EditorSettings>(key: K, value: EditorSettings[K]) {
@@ -115,6 +117,7 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
               images={project.images}
               modelUrl={isAi ? project.modelUrl : null}
               handleRef={sceneRef}
+              onBuilt={onBuilt}
             />
           ) : project.status === "processing" ? (
             <div className="grid h-full place-items-center p-6 text-center">
@@ -137,6 +140,22 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
               </div>
             </div>
           )}
+          {ready && !isAi && !build && (
+            <div className="pointer-events-none absolute inset-0 grid place-items-center">
+              <p className="flex items-center gap-2 rounded-full bg-card/90 px-4 py-2 text-sm font-medium text-ink">
+                <Loader2 className="size-4 animate-spin text-primary" /> Building the 3D shape…
+              </p>
+            </div>
+          )}
+          {build && !build.usedBackgroundRemoval && (
+            <p className="absolute top-3 right-3 left-3 rounded-xl bg-lilac px-4 py-2.5 text-sm text-ink">
+              These photos were uploaded before background removal existed, so the shape is a plain block.{" "}
+              <Link href="/studio/new" className="font-semibold text-primary underline">
+                Upload them again
+              </Link>{" "}
+              to get the real shape.
+            </p>
+          )}
           {ready && <p className="pointer-events-none absolute bottom-3 left-4 text-xs text-muted">Drag to turn, scroll to zoom</p>}
         </div>
 
@@ -155,16 +174,6 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
             />
           </div>
 
-          {!isAi && (
-            <Group title="Shape">
-              <Chips
-                value={settings.shape}
-                options={[{ id: "box", label: "Box" }, { id: "cylinder", label: "Bottle / can" }]}
-                onChange={(v) => update("shape", v)}
-              />
-            </Group>
-          )}
-
           <Group title="Color">
             <div className="flex flex-wrap gap-2">
               {COLOR_SWATCHES.map((c) => (
@@ -181,8 +190,8 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
                 <input type="color" value={settings.color} onChange={(e) => update("color", e.target.value)} className="sr-only" />
               </label>
             </div>
-            <Toggle label="Show photos on the product" checked={settings.showPhotos} onChange={(v) => update("showPhotos", v)} />
-            <p className="text-xs text-muted">Turn photos off to see the product in a solid color.</p>
+            <Toggle label="Use the colors from my photos" checked={settings.showPhotos} onChange={(v) => update("showPhotos", v)} />
+            <p className="text-xs text-muted">Turn photos off to see the product in one solid color.</p>
           </Group>
 
           <Group title="Finish">
@@ -194,9 +203,10 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
           </Group>
 
           <Group title="Size">
-            <Slider label="Width" value={settings.width} min={0.2} max={3} onChange={(v) => update("width", v)} />
-            <Slider label="Height" value={settings.height} min={0.2} max={3} onChange={(v) => update("height", v)} />
-            <Slider label="Depth" value={settings.depth} min={0.05} max={3} onChange={(v) => update("depth", v)} />
+            <p className="text-xs text-muted">1.00 = the proportions measured from your photos.</p>
+            <Slider label="Width ×" value={settings.width} min={0.2} max={3} onChange={(v) => update("width", v)} />
+            <Slider label="Height ×" value={settings.height} min={0.2} max={3} onChange={(v) => update("height", v)} />
+            <Slider label="Depth ×" value={settings.depth} min={0.2} max={3} onChange={(v) => update("depth", v)} />
           </Group>
 
           <Group title="Scene">

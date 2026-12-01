@@ -2,11 +2,11 @@
 /**
  * Step 1 of the studio: upload photos, name the product, pick how to build it.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ImagePlus, Loader2, X, Zap, Sparkles } from "lucide-react";
-import { uploadImage } from "@/lib/image";
-import { VIEW_LABELS, VIEW_SLOTS, type ProductImages, type ViewSlot } from "@/lib/settings";
+import { uploadProductPhoto } from "@/lib/image";
+import { VIEW_LABELS, VIEW_SLOTS, VIEW_TIPS, type ProductImages, type ViewSlot } from "@/lib/settings";
 
 const REQUIRED: ViewSlot[] = ["front", "back", "top", "bottom"];
 
@@ -19,12 +19,17 @@ export function NewProductForm({ aiAvailable, aiReason }: { aiAvailable: boolean
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
+  // Start downloading the background-removal model as soon as the page opens
+  useEffect(() => {
+    import("@/lib/cutout").then((m) => m.preloadBackgroundRemover());
+  }, []);
+
   async function handleFile(slot: ViewSlot, file?: File) {
     if (!file) return;
     setError("");
     setUploading((u) => ({ ...u, [slot]: true }));
     try {
-      const url = await uploadImage(file);
+      const url = await uploadProductPhoto(file);
       setImages((imgs) => ({ ...imgs, [slot]: url }));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload failed");
@@ -58,12 +63,16 @@ export function NewProductForm({ aiAvailable, aiReason }: { aiAvailable: boolean
       {/* ---------- Photos ---------- */}
       <section>
         <h2 className="text-lg font-bold">Photos</h2>
-        <p className="text-sm text-muted">Front, back, top and bottom are needed. Left and right sides are optional.</p>
+        <p className="text-sm text-muted">
+          Front, back, top and bottom are needed. Adding the left or right side gives a much better shape.
+          We remove the background automatically, so only your product is kept.
+        </p>
         <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
           {VIEW_SLOTS.map((slot) => (
             <PhotoSlot
               key={slot}
               label={VIEW_LABELS[slot]}
+              tip={VIEW_TIPS[slot]}
               optional={!REQUIRED.includes(slot)}
               url={images[slot]}
               loading={uploading[slot]}
@@ -104,7 +113,7 @@ export function NewProductForm({ aiAvailable, aiReason }: { aiAvailable: boolean
             onSelect={() => setMode("photo")}
             icon={<Zap className="size-5" />}
             title="Instant 3D"
-            text="Your photos are placed on a box or bottle shape. Ready in seconds, on every plan."
+            text="Builds the shape from the outline in each photo, right in your browser. Ready in seconds, on every plan."
           />
           <ModeOption
             selected={mode === "ai"}
@@ -112,7 +121,7 @@ export function NewProductForm({ aiAvailable, aiReason }: { aiAvailable: boolean
             disabled={!aiAvailable}
             icon={<Sparkles className="size-5" />}
             title="AI 3D"
-            text={aiAvailable ? "AI rebuilds the real shape of your product. Takes 2–5 minutes." : aiReason}
+            text={aiAvailable ? "AI rebuilds every detail, including hollow parts. Takes 2–5 minutes." : aiReason}
           />
         </div>
       </section>
@@ -134,18 +143,19 @@ export function NewProductForm({ aiAvailable, aiReason }: { aiAvailable: boolean
 
 function PhotoSlot(props: {
   label: string;
+  tip: string;
   optional: boolean;
   url?: string;
   loading?: boolean;
   onFile: (f?: File) => void;
   onRemove: () => void;
 }) {
-  const { label, optional, url, loading, onFile, onRemove } = props;
+  const { label, tip, optional, url, loading, onFile, onRemove } = props;
   return (
     <div className="relative">
       <label
         className={`flex aspect-square cursor-pointer flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed text-sm transition-colors ${
-          url ? "border-transparent" : "border-line bg-card hover:border-primary hover:bg-lilac/50"
+          url ? "checkerboard border-line" : "border-line bg-card hover:border-primary hover:bg-lilac/50"
         }`}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
@@ -155,14 +165,20 @@ function PhotoSlot(props: {
       >
         {url ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={url} alt={`${label} photo`} className="h-full w-full object-cover" />
+          <img src={url} alt={`${label} photo, background removed`} className="h-full w-full object-contain p-3" />
         ) : loading ? (
-          <Loader2 className="size-6 animate-spin text-primary" />
+          <>
+            <Loader2 className="size-6 animate-spin text-primary" />
+            <span className="mt-2 text-xs text-muted">Removing background…</span>
+          </>
         ) : (
           <>
             <ImagePlus className="size-7 text-primary" />
-            <span className="mt-2 font-semibold text-ink">{label}</span>
-            <span className="text-xs text-muted">{optional ? "Optional" : "Click or drop a photo"}</span>
+            <span className="mt-2 font-semibold text-ink">
+              {label}
+              {optional && <span className="font-normal text-muted"> (optional)</span>}
+            </span>
+            <span className="mt-1 px-3 text-center text-xs text-muted">{tip}</span>
           </>
         )}
         <input
