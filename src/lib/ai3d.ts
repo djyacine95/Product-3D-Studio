@@ -1,6 +1,12 @@
 /**
- * AI 3D MODEL GENERATION (Tripo API)
- * ----------------------------------
+ * AI 3D MODEL GENERATION
+ * ----------------------
+ * Two engines:
+ *  - "tripo": paid (about $0.30 per model), fast and reliable. Used when TRIPO_API_KEY is set.
+ *  - "free":  the free TRELLIS demo on Hugging Face (see src/lib/free3d.ts). Used otherwise.
+ *
+ * TRIPO (this file)
+ * -----------------
  * Tripo's AI creates a complete 3D model, including the sides you didn't
  * photograph, from ONE photo. Extra photos (back, left, right) make it more
  * accurate. It takes 1–3 minutes, so it works in two steps:
@@ -17,7 +23,10 @@ import { readSavedFile } from "./storage";
 const API = process.env.TRIPO_API_BASE ?? "https://openapi.tripo3d.ai/v3";
 const MODEL_VERSION = "v3.1-20260211";
 
-export const isAiConfigured = () => Boolean(process.env.TRIPO_API_KEY);
+export type AiEngine = "tripo" | "free";
+
+/** Which engine builds AI models on this server. */
+export const aiEngine = (): AiEngine => (process.env.TRIPO_API_KEY ? "tripo" : "free");
 
 export type ModelTask = {
   status: "queued" | "running" | "success" | "failed" | "cancelled" | string;

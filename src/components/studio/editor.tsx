@@ -60,6 +60,26 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
     setSaveState("dirty");
   }
 
+  // ---- Free AI engine: start building (the server ignores this if it's already running) ----
+  useEffect(() => {
+    if (initial.status !== "processing") return;
+    fetch(`/api/projects/${initial.id}/generate`, { method: "POST" })
+      .then((res) => res.json())
+      .then(({ project: p }) => p && setProject((old) => ({ ...old, ...pick(p) })))
+      .catch(() => {}); // the status checks below keep the page up to date anyway
+  }, [initial.id, initial.status]);
+
+  async function retry() {
+    setProject((old) => ({ ...old, status: "processing", progress: 0, errorMessage: null }));
+    const res = await fetch(`/api/projects/${project.id}/generate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ retry: true }),
+    });
+    const { project: p } = await res.json();
+    if (p) setProject((old) => ({ ...old, ...pick(p) }));
+  }
+
   // ---- AI projects: ask the server for progress every 5 seconds ----
   useEffect(() => {
     if (project.status !== "processing") return;
@@ -67,7 +87,7 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
       const res = await fetch(`/api/projects/${project.id}/status`);
       if (res.ok) {
         const { project: p } = await res.json();
-        setProject((old) => ({ ...old, status: p.status, progress: p.progress, modelUrl: p.modelUrl, errorMessage: p.errorMessage }));
+        setProject((old) => ({ ...old, ...pick(p) }));
       }
     }, 5000);
     return () => clearInterval(timer);
@@ -141,7 +161,9 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
               <div className="w-full max-w-xs">
                 <Loader2 className="mx-auto size-8 animate-spin text-primary" />
                 <p className="mt-4 font-semibold text-ink">AI is building your 3D model</p>
-                <p className="mt-1 text-sm text-muted">This usually takes 1–3 minutes. You can leave this page and come back.</p>
+                <p className="mt-1 text-sm text-muted">
+                  This usually takes 1–3 minutes, longer if the free AI servers are busy. Keep this page open.
+                </p>
                 <div className="mt-5 h-2 overflow-hidden rounded-full bg-lilac">
                   <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${project.progress}%` }} />
                 </div>
@@ -153,7 +175,12 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
               <div className="max-w-sm">
                 <p className="font-semibold text-danger">The model could not be built</p>
                 <p className="mt-1 text-sm">{project.errorMessage}</p>
-                <p className="mt-3 text-sm">Delete it and try again with a sharper, well-lit photo.</p>
+                {isAi && (
+                  <button onClick={retry} className="btn-primary mt-5">
+                    Try again
+                  </button>
+                )}
+                <p className="mt-3 text-xs text-muted">If it keeps failing, try a sharper, well-lit photo.</p>
               </div>
             </div>
           )}
@@ -286,6 +313,11 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
 }
 
 // ---------------- Small UI pieces ----------------
+
+/** The fields of a project that change while the AI works. */
+function pick(p: EditorProject) {
+  return { status: p.status, progress: p.progress, modelUrl: p.modelUrl, errorMessage: p.errorMessage };
+}
 
 function slug(text: string) {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") || "product";

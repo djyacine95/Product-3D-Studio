@@ -36,6 +36,20 @@ export async function GET(_request: Request, { params }: Context) {
     return NextResponse.json({ project });
   }
 
+  // Free engine: the /generate request updates the project itself.
+  if (project.aiTaskId.startsWith("free:")) {
+    const stuckFor = Date.now() - project.updatedAt.getTime();
+    if (project.aiTaskId === "free:running" && stuckFor > 8 * 60 * 1000) {
+      const [updated] = await db
+        .update(projects)
+        .set({ status: "failed", errorMessage: "The free 3D AI took too long. Please try again.", updatedAt: new Date() })
+        .where(eq(projects.id, id))
+        .returning();
+      return NextResponse.json({ project: updated });
+    }
+    return NextResponse.json({ project });
+  }
+
   const update = async (values: Partial<typeof projects.$inferInsert>) => {
     const [updated] = await db
       .update(projects)

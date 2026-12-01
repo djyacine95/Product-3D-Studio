@@ -1,0 +1,116 @@
+/**
+ * FREE AI 3D MODELS (TRELLIS on Hugging Face)
+ * -------------------------------------------
+ * TRELLIS is an open-source AI from Microsoft (MIT license) that creates a
+ * full 3D model from ONE photo. Hugging Face runs a free public demo of it
+ * (a "Space") on shared GPUs, and we call that demo with the Gradio client,
+ * the same way its web page does.
+ *
+ * Limits (it's free, after all):
+ *  - Each model uses about 2 minutes of GPU time. A free Hugging Face account
+ *    gets a few minutes per day, so about 2 models per day. Add HF_TOKEN to
+ *    use your account's quota (without it, your server's IP address is used).
+ *  - The demo is shared with everyone, so it can be busy or briefly offline.
+ *
+ * Steps: 1. "/preprocess_image" crops and centers the photo (no GPU)
+ *        2. "/generate_and_extract_glb" builds the 3D model and returns a .glb file
+ */
+import "server-only";
+import { Client, handle_file, type FileData } from "@gradio/client";
+import { readSavedFile } from "./storage";
+
+const SPACE = process.env.FREE_3D_SPACE ?? "trellis-community/TRELLIS";
+
+export class FreeAiError extends Error {}
+
+/** Turns technical errors into messages the user can act on. */
+function friendlyError(message: string): FreeAiError {
+  const m = message.toLowerCase();
+  if (m.includes("quota") || m.includes("exceeded") || m.includes("limit")) {
+    return new FreeAiError(
+      "Today's free AI time on Hugging Face is used up. Try again tomorrow, or add a Hugging Face token (see the README)."
+    );
+  }
+  if (m.includes("sleep") || m.includes("paused") || m.includes("not found") || m.includes("could not") || m.includes("fetch")) {
+    return new FreeAiError("The free 3D AI is not available right now. Please try again in a few minutes.");
+  }
+  return new FreeAiError(`The free 3D AI could not build this model: ${message}`);
+}
+
+/**
+ * Sends one photo to the free TRELLIS demo and returns the finished .glb file.
+ * `onProgress` receives a number from 0 to 100 while the model is being made.
+ */
+export async function generateFreeModel(
+  photoUrl: string,
+  onProgress: (percent: number) => void
+): Promise<ArrayBuffer> {
+  const token = process.env.HF_TOKEN as `hf_${string}` | undefined;
+
+  let client: Client;
+  try {
+    // events: also receive "status" messages, which carry queue info and error messages
+    client = await Client.connect(SPACE, { events: ["data", "status"], ...(token ? { token } : {}) });
+  } catch (error) {
+    throw friendlyError(error instanceof Error ? error.message : String(error));
+  }
+
+  try {
+    // 1. Prepare the photo (our photos already have their background removed)
+    const { data, contentType } = await readSavedFile(photoUrl);
+    const photo = new Blob([new Uint8Array(data)], { type: contentType || "image/png" });
+    onProgress(5);
+    const prepared = await client.predict("/preprocess_image", { image: handle_file(photo) });
+    const preparedImage = (prepared.data as FileData[])[0];
+
+    // 2. Generate the 3D model (this is the slow, GPU part)
+    const job = client.submit("/generate_and_extract_glb", {
+      image: preparedImage,
+      multiimages: [],
+      seed: Math.floor(Math.random() * 1_000_000),
+      ss_guidance_strength: 7.5,
+      ss_sampling_steps: 12,
+      slat_guidance_strength: 3,
+      slat_sampling_steps: 12,
+      multiimage_algo: "stochastic",
+      mesh_simplify: 0.95,
+      texture_size: 1024,
+    });
+
+    let outputs: unknown[] | null = null;
+    for await (const message of job) {
+      if (message.type === "status") {
+        if (message.stage === "error") throw new Error(String(message.message ?? "unknown error"));
+        if (message.stage === "pending") onProgress(10); // waiting in line
+        if (message.stage === "generating") onProgress(40);
+      }
+      if (message.type === "data") {
+        outputs = message.data as unknown[];
+        break;
+      }
+    }
+    if (!outputs) throw new Error("no result");
+
+    // Outputs: [preview video, 3D model, download button]; take the first .glb file
+    const glb = outputs.find(
+      (o): o is FileData => !!o && typeof o === "object" && "url" in o && String((o as FileData).url).includes(".glb")
+    );
+    if (!glb?.url) throw new Error("the result did not include a 3D file");
+
+    onProgress(90);
+    const res = await fetch(glb.url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!res.ok) throw new Error(`could not download the 3D file (${res.status})`);
+    return await res.arrayBuffer();
+  } catch (error) {
+    if (error instanceof FreeAiError) throw error;
+    const message =
+      error instanceof Error ? error.message : typeof error === "object" ? JSON.stringify(error) : String(error);
+    throw friendlyError(message);
+  } finally {
+    try {
+      client.close();
+    } catch {
+      // already closed
+    }
+  }
+}

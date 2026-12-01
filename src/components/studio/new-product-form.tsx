@@ -11,7 +11,15 @@ import { VIEW_LABELS, VIEW_SLOTS, VIEW_TIPS, type ProductImages, type ViewSlot }
 
 const EXTRA_SLOTS = VIEW_SLOTS.filter((s) => s !== "front");
 
-export function NewProductForm({ aiAvailable, aiReason }: { aiAvailable: boolean; aiReason: string }) {
+export function NewProductForm({
+  engine,
+  aiAvailable,
+  aiReason,
+}: {
+  engine: "tripo" | "free";
+  aiAvailable: boolean;
+  aiReason: string;
+}) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [images, setImages] = useState<ProductImages>({});
@@ -88,7 +96,9 @@ export function NewProductForm({ aiAvailable, aiReason }: { aiAvailable: boolean
         <div>
           <h2 className="text-lg font-bold">More angles (optional)</h2>
           <p className="text-sm text-muted">
-            They don&apos;t need to be perfect. Back, left and right help the AI get the shape exactly right.
+            {engine === "free"
+              ? "Not needed for the AI model (it uses the main photo). Only used by the quick outline shape."
+              : "They don't need to be perfect. Back, left and right help the AI get the shape exactly right."}
           </p>
           <div className="mt-3 grid grid-cols-3 gap-3">
             {EXTRA_SLOTS.map((slot) => (
@@ -124,9 +134,11 @@ export function NewProductForm({ aiAvailable, aiReason }: { aiAvailable: boolean
             icon={<Sparkles className="size-5" />}
             title="AI 3D model (recommended)"
             text={
-              aiAvailable
-                ? "A complete, realistic 3D model from your photo, ready in 1–3 minutes."
-                : aiReason
+              !aiAvailable
+                ? aiReason
+                : engine === "free"
+                  ? "Free: a complete 3D model from your main photo, in 1–3 minutes (about 2 per day)."
+                  : "A complete, realistic 3D model from your photos, ready in 1–3 minutes."
             }
           />
           <ModeOption

@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { projects } from "@/db/schema";
 import { requireUser } from "@/lib/current-user";
 import { getUsage } from "@/lib/usage";
+import { aiEngine } from "@/lib/ai3d";
 
 export const metadata = { title: "My products — Turnable" };
 
@@ -27,7 +28,7 @@ export default async function DashboardPage() {
           <h1 className="text-3xl font-bold">My products</h1>
           <p className="mt-1 text-sm text-muted">
             {usage.plan.name} plan, {usage.projectCount} of {limit} products
-            {usage.plan.aiPerMonth > 0 && `, ${usage.aiThisMonth} of ${usage.plan.aiPerMonth} AI 3D models this month`}
+            {aiEngine() === "tripo" && `, ${usage.aiThisMonth} of ${usage.plan.aiPerMonth} AI 3D models this month`}
           </p>
         </div>
         {usage.canCreateProject ? (

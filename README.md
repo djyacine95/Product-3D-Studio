@@ -19,7 +19,7 @@ This README is also a **step-by-step course**. If you are a student, follow it f
 7. [Step 3: Create the database (Neon)](#step-3-create-the-database-neon)
 8. [Step 4: Set up "Sign in with Google"](#step-4-set-up-sign-in-with-google)
 9. [Step 5: Set up subscriptions (Stripe)](#step-5-set-up-subscriptions-stripe)
-10. [Step 6: AI 3D models (Tripo) and file storage](#step-6-ai-3d-models-tripo-and-file-storage)
+10. [Step 6: AI 3D models (free or Tripo) and file storage](#step-6-ai-3d-models-free-or-tripo-and-file-storage)
 11. [Step 7: Run the app on your computer](#step-7-run-the-app-on-your-computer)
 12. [Step 8: Put your code on GitHub](#step-8-put-your-code-on-github)
 13. [Step 9: Deploy to Vercel (put it online)](#step-9-deploy-to-vercel-put-it-online)
@@ -36,7 +36,7 @@ This README is also a **step-by-step course**. If you are a student, follow it f
 | --- | --- |
 | **Upload photos** | One main photo is enough. Back, left and right photos are optional and improve accuracy. |
 | **Background removal** | A small AI model running in the browser cuts the product out of every photo. |
-| **AI 3D model** | An AI service (Tripo) creates a complete, textured 3D model from the photo, including the sides you didn't photograph. Takes 1–3 minutes. |
+| **AI 3D model** | An AI creates a complete, textured 3D model from the photo, including the sides you didn't photograph. Free with TRELLIS on Hugging Face, or paid with Tripo. Takes 1–3 minutes. |
 | **Quick outline shape** | A free, instant fallback: the shape is built from the product's outlines in several photos ("visual hull"). Rougher. |
 | **Edit the 3D model** | Change color, finish (matte, satin, glossy, metallic, glass), size, lighting and background. |
 | **Download** | Save a PNG picture, or (paid plans) a `.glb` 3D file you can use in other apps. |
@@ -62,7 +62,8 @@ Don't worry if you don't know these yet. Each one is explained when we use it.
 | **Drizzle ORM** | Lets us talk to the database with TypeScript | Easier and safer than writing raw SQL |
 | **Stripe** | An online payments service | Handles cards, monthly billing and cancellations |
 | **Vercel Blob** | File storage | Stores uploaded photos and 3D files |
-| **Tripo API** | An AI service that makes 3D models from photos | Powers the "AI 3D model" feature |
+| **TRELLIS** (via Hugging Face) + **Gradio client** | A free, open-source AI from Microsoft that makes 3D models from one photo | Powers the free "AI 3D model" feature |
+| **Tripo API** (optional) | A paid AI service that makes 3D models from photos | Faster and more reliable alternative |
 | **Vercel** | A hosting service | Puts our app on the internet for free |
 
 ---
@@ -82,7 +83,7 @@ Don't worry if you don't know these yet. Each one is explained when we use it.
             │  /api/upload        → saves photos  ──► Vercel Blob                            │
             │  /api/projects      → saves projects ──► PostgreSQL database                   │
             │  /api/stripe/*      → payments  ──► Stripe                                     │
-            │  /api/projects/…/status → asks the AI if the model is ready ──► Tripo          │
+            │  /api/projects/…/generate → builds the model ──► TRELLIS (free) or Tripo      │
             └────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -90,7 +91,7 @@ Don't worry if you don't know these yet. Each one is explained when we use it.
 
 1. The user clicks **Sign in** → Google asks "Do you allow Turnable to see your name and email?" → the user is logged in and a row is created in the `user` table.
 2. On **New product**, they choose photos. In the browser, an AI model **removes the background** of each photo, then the cut-out is sent to `/api/upload`, which stores it and returns a URL.
-3. They click **Create 3D model**. The server sends the photo to the **Tripo AI** and saves a **project** (name + photo URLs + task ID) in the database.
+3. They click **Create 3D model**. The server saves a **project** (name + photo URLs) in the database and sends the photo to the AI (**TRELLIS**, free, or **Tripo**, paid).
 4. The **editor** page checks every few seconds until the AI is done, then shows the 3D model (a `.glb` file).
 5. When the user changes the color or size, React updates the `settings` object and the 3D view redraws instantly. **Save changes** sends the settings to the server.
 6. To upgrade, the user picks a plan → our server asks Stripe for a **checkout page** → the user pays on Stripe → Stripe calls our **webhook** → we update the user's plan in the database.
@@ -312,26 +313,39 @@ A **webhook** is Stripe calling *our* server to say "this user just paid" or "th
 
 ---
 
-## Step 6: AI 3D models (Tripo) and file storage
+## Step 6: AI 3D models (free or Tripo) and file storage
 
-### AI 3D models (Tripo)
+### AI 3D models: free by default
 
-This is what turns a photo into a real 3D model. The AI imagines the sides you didn't photograph, so **one photo is enough**.
+Out of the box, the app uses **TRELLIS**, a free open-source 3D AI from Microsoft, through its free public demo on Hugging Face. **One photo is enough**: the AI imagines the sides you didn't photograph.
 
-1. Go to **https://platform.tripo3d.ai** and sign up.
-2. Open **API Keys** and create a key. Copy it into `.env.local`:
+It's free, but shared with everyone, so there are limits:
+- Each model uses about **2 minutes** of GPU time, and free Hugging Face accounts get a few minutes per day, so about **2 free models per day**.
+- When the demo is busy you wait in line, and sometimes it is offline for a while. The app then shows a message and a **Try again** button.
+
+**Recommended (still free):** create your own Hugging Face token, so the daily quota is yours and not shared with everyone using your server:
+
+1. Sign up at **https://huggingface.co/join** (free).
+2. Go to **Settings → Access Tokens → Create new token**, choose **Read**, and copy it.
+3. Add it to `.env.local`:
    ```
-   TRIPO_API_KEY=tsk_...
+   HF_TOKEN=hf_...
    ```
-3. Add credits on the **Billing** page. One textured model costs about **30 credits ($0.30)**; the minimum top-up is $1.
 4. Restart the app (`Ctrl + C`, then `npm run dev`).
 
-How many AI models each plan gets per month is set by `aiPerMonth` in `src/lib/plans.ts` (Free: 2, Pro: 20, Studio: 80). Remember that **you** pay Tripo for every model your users create, so keep these numbers below what the plan price covers.
+### Optional: Tripo (paid, faster and more reliable)
 
-> 📚 **Learn:** AI building takes minutes, so it can't happen in one request. Look at `src/lib/ai3d.ts` and `src/app/api/projects/[id]/status/route.ts`:
-> 1. We send the photo to Tripo and **start** a task. Tripo gives us a task ID.
-> 2. The editor **asks every 5 seconds** "is it done?" (this is called *polling*).
-> 3. When it's done, we **immediately copy** the 3D file to our own storage, because Tripo's download links expire after a few minutes.
+For a real business, a paid service is more dependable. Add a Tripo key and the app switches to Tripo automatically:
+
+1. Sign up at **https://platform.tripo3d.ai**, create an API key and add credits (about **$0.30 per model**, from $1).
+2. Add `TRIPO_API_KEY=tsk_...` to `.env.local` and restart.
+
+With Tripo, each plan's monthly AI limit applies (`aiPerMonth` in `src/lib/plans.ts`: Free 2, Pro 20, Studio 80), because **you** pay for every model your users create.
+
+> 📚 **Learn:** compare the two engines:
+> - `src/lib/free3d.ts` (free): uses the **Gradio client** to call the Hugging Face demo, exactly like its web page does. The request stays open for 1–3 minutes, so `src/app/api/projects/[id]/generate/route.ts` sets `maxDuration = 300` (5 minutes).
+> - `src/lib/ai3d.ts` (Tripo): we **start** a task, then the editor **asks every 5 seconds** "is it done?" (this is called *polling*).
+> - Both copy the finished `.glb` file to our own storage right away, because the AI services delete their files after a short time.
 
 ### File storage (Vercel Blob)
 
@@ -355,7 +369,7 @@ Open http://localhost:3000 in your browser. 🎉
 
 1. Play with the 3D bottle on the home page (colors and finishes).
 2. Click **Sign in** → sign in with Google.
-3. Click **New product** → add one photo (see the tips below) → **Create 3D model**. Wait 1–3 minutes.
+3. Click **New product** → add one photo (see the tips below) → **Create 3D model**. Keep the page open for 1–3 minutes.
 4. In the editor, change the color, finish and size → **Save changes**.
 5. Click **Download image (PNG)**.
 6. Go to **Pricing** → **Choose Pro** → pay with the test card `4242 4242 4242 4242`.
@@ -432,7 +446,8 @@ Add each line from your `.env.local` (name on the left, value on the right):
 | `STRIPE_PRICE_PRO` | `price_...` |
 | `STRIPE_PRICE_STUDIO` | `price_...` |
 | `STRIPE_WEBHOOK_SECRET` | leave empty for now, we'll add it in 9.4 |
-| `TRIPO_API_KEY` | your Tripo API key |
+| `HF_TOKEN` | your free Hugging Face token (recommended) |
+| `TRIPO_API_KEY` | (optional) your Tripo API key |
 
 > 💡 Tip: you can paste your whole `.env.local` into the first field. Vercel splits it into lines for you. Don't add `AUTH_TRUST_HOST` or `NEXT_PUBLIC_APP_URL=http://localhost:3000` on Vercel.
 
@@ -589,7 +604,9 @@ Start with the easy ones:
 | "Manage billing" does nothing | Activate the Customer Portal in Stripe (Step 5.3). |
 | I changed environment variables on Vercel but nothing changed | Redeploy. Variables only apply to new deployments. |
 | The 3D view is empty | Your browser or computer may have WebGL turned off. Try another browser, and check the browser console (F12) for errors. |
-| "AI 3D model" is greyed out | Add `TRIPO_API_KEY` to `.env.local` (or Vercel) and restart the app. If it says you used all your models, wait for next month or upgrade. |
+| "Today's free AI time on Hugging Face is used up" | Wait until tomorrow (the quota resets 24 hours after you first used it), add your own `HF_TOKEN`, or add a Tripo key. |
+| "The free 3D AI is not available right now" | The free demo is busy, sleeping or being updated. Click **Try again** in a few minutes. |
+| "AI 3D model" is greyed out | You're using Tripo and used all AI models in your plan this month. Wait for next month or upgrade. |
 | "The AI service could not start" | Check your Tripo key and that your Tripo account has credits. |
 | The AI model has a wrong shape | Use a sharper photo with the whole product visible, or add back/left/right photos. |
 | "We couldn't find the product in this photo" | Use a plainer background and make the product fill more of the photo. |
@@ -614,6 +631,7 @@ Start with the easy ones:
 
 ## Credits
 
+- Free 3D AI: **TRELLIS** by Microsoft (MIT license), via the community demo `trellis-community/TRELLIS` on Hugging Face.
 - Background removal model: **U²-Net** (u2netp) by Xuebin Qin et al., Apache-2.0 license.
 - Model runtime: **ONNX Runtime Web** by Microsoft, MIT license.
 

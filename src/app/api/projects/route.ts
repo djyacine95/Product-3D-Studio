@@ -11,7 +11,7 @@ import { projects } from "@/db/schema";
 import { getCurrentUser } from "@/lib/current-user";
 import { getUsage } from "@/lib/usage";
 import { DEFAULT_SETTINGS, VIEW_SLOTS } from "@/lib/settings";
-import { createModelTask, isAiConfigured } from "@/lib/ai3d";
+import { aiEngine, createModelTask } from "@/lib/ai3d";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -64,9 +64,19 @@ export async function POST(request: Request) {
   }
 
   // ---- AI mode ----
-  if (!isAiConfigured()) {
-    return NextResponse.json({ error: "AI 3D is not set up yet: add TRIPO_API_KEY to your environment variables." }, { status: 503 });
+  const engine = aiEngine();
+
+  // Free engine: nothing to pay, so no monthly limit. The model is built
+  // when the editor calls /api/projects/:id/generate (it takes 1–3 minutes).
+  if (engine === "free") {
+    const [project] = await db
+      .insert(projects)
+      .values({ userId: user.id, name, mode, images, settings: DEFAULT_SETTINGS, status: "processing", progress: 0, aiTaskId: "free:pending" })
+      .returning();
+    return NextResponse.json({ project });
   }
+
+  // Paid engine (Tripo): check the plan's monthly limit first.
   if (!usage.canUseAi) {
     return NextResponse.json(
       { error: `You have used all AI 3D models in your ${usage.plan.name} plan this month.` },
