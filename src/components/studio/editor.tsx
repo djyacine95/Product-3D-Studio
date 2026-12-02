@@ -10,6 +10,7 @@ import { Download, Image as ImageIcon, Loader2, Lock, Save, Trash2, ArrowLeft } 
 import { ProductScene } from "@/components/three/scene-loader";
 import type { BuildInfo, SceneHandle } from "@/components/three/product-scene";
 import {
+  withDefaults,
   COLOR_SWATCHES,
   FINISHES,
   type EditorSettings,
@@ -54,6 +55,19 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
     setSaveState("dirty");
   }
 
+  // When the AI finishes, the server may have chosen settings (for example the
+  // product's main color). Use them, unless the user already changed something.
+  const saveStateRef = useRef(saveState);
+  useEffect(() => {
+    saveStateRef.current = saveState;
+  }, [saveState]);
+  function applyServer(p: EditorProject & { settings?: Partial<EditorSettings> }) {
+    setProject((old) => ({ ...old, ...pick(p) }));
+    if (p.status === "ready" && p.settings && saveStateRef.current === "saved") {
+      setSettings(withDefaults(p.settings));
+    }
+  }
+
   // null = back to the original colors; a hex color = paint the product in it
   function pickColor(color: string | null) {
     setSettings((s) => (color ? { ...s, color, showPhotos: false } : { ...s, color: "#ffffff", showPhotos: true }));
@@ -65,7 +79,7 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
     if (initial.status !== "processing") return;
     fetch(`/api/projects/${initial.id}/generate`, { method: "POST" })
       .then((res) => res.json())
-      .then(({ project: p }) => p && setProject((old) => ({ ...old, ...pick(p) })))
+      .then(({ project: p }) => p && applyServer(p))
       .catch(() => {}); // the status checks below keep the page up to date anyway
   }, [initial.id, initial.status]);
 
@@ -77,7 +91,7 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
       body: JSON.stringify({ retry: true }),
     });
     const { project: p } = await res.json();
-    if (p) setProject((old) => ({ ...old, ...pick(p) }));
+    if (p) applyServer(p);
   }
 
   // ---- AI projects: ask the server for progress every 5 seconds ----
@@ -87,7 +101,7 @@ export function Editor({ project: initial, canExportGlb }: { project: EditorProj
       const res = await fetch(`/api/projects/${project.id}/status`);
       if (res.ok) {
         const { project: p } = await res.json();
-        setProject((old) => ({ ...old, ...pick(p) }));
+        applyServer(p);
       }
     }, 5000);
     return () => clearInterval(timer);

@@ -23,6 +23,7 @@ export function NewProductForm({
   const router = useRouter();
   const [name, setName] = useState("");
   const [images, setImages] = useState<ProductImages>({});
+  const [color, setColor] = useState<string | undefined>(); // main color of the product
   const [uploading, setUploading] = useState<Partial<Record<ViewSlot, boolean>>>({});
   const [mode, setMode] = useState<"photo" | "ai">(aiAvailable ? "ai" : "photo");
   const [error, setError] = useState("");
@@ -38,8 +39,9 @@ export function NewProductForm({
     setError("");
     setUploading((u) => ({ ...u, [slot]: true }));
     try {
-      const url = await uploadProductPhoto(file);
+      const { url, color } = await uploadProductPhoto(file);
       setImages((imgs) => ({ ...imgs, [slot]: url }));
+      if (slot === "front") setColor(color);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload failed");
     } finally {
@@ -61,7 +63,7 @@ export function NewProductForm({
     const res = await fetch("/api/projects", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: name || "Untitled product", mode, images }),
+      body: JSON.stringify({ name: name || "Untitled product", mode, images, color }),
     });
     const json = await res.json();
     if (!res.ok) {
@@ -89,8 +91,8 @@ export function NewProductForm({
         <div>
           <h2 className="text-lg font-bold">Main photo</h2>
           <p className="text-sm text-muted">
-            The whole product, well lit, seen from a 3/4 angle (front and one side visible, slightly from above), so
-            the AI can see its depth.
+            The whole product, well lit, on a plain surface. Shoot it straight from the front if you add the other
+            angles. If this is your only photo, a 3/4 angle (front and one side visible) works best.
           </p>
           <div className="mt-3">
             <PhotoSlot {...slotProps("front")} large />
@@ -100,7 +102,7 @@ export function NewProductForm({
           <h2 className="text-lg font-bold">More angles (optional)</h2>
           <p className="text-sm text-muted">
             {engine === "free"
-              ? "Not used by the free AI model (one good photo works best). Used by Tripo and the quick outline shape."
+              ? "Recommended: add the back, left and right. The AI then sees every side and builds the real shape, in your product's main color."
               : "They don't need to be perfect. Back, left and right help the AI get the shape exactly right."}
           </p>
           <div className="mt-3 grid grid-cols-3 gap-3">
@@ -140,7 +142,7 @@ export function NewProductForm({
               !aiAvailable
                 ? aiReason
                 : engine === "free"
-                  ? "Free: a complete 3D model from your main photo, in 1–3 minutes (about 2 per day)."
+                  ? "Free: a complete 3D model in 1–3 minutes. Add the back, left and right photos for the most accurate shape."
                   : "A complete, realistic 3D model from your photos, ready in 1–3 minutes."
             }
           />

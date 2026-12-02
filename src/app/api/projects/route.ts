@@ -30,6 +30,8 @@ const CreateProject = z.object({
   name: z.string().trim().min(1).max(80),
   mode: z.enum(["photo", "ai"]),
   images: z.partialRecord(z.enum(VIEW_SLOTS), z.string().min(1)),
+  // The product's main color, measured from the main photo in the browser
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
 });
 
 export async function POST(request: Request) {
@@ -40,7 +42,8 @@ export async function POST(request: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Some project details are missing." }, { status: 400 });
   }
-  const { name, mode, images } = parsed.data;
+  const { name, mode, images, color } = parsed.data;
+  const settings = { ...DEFAULT_SETTINGS, ...(color ? { color } : {}) };
 
   if (!images.front) {
     return NextResponse.json({ error: "Add at least a front photo." }, { status: 400 });
@@ -71,7 +74,7 @@ export async function POST(request: Request) {
   if (engine === "free") {
     const [project] = await db
       .insert(projects)
-      .values({ userId: user.id, name, mode, images, settings: DEFAULT_SETTINGS, status: "processing", progress: 0, aiTaskId: "free:pending" })
+      .values({ userId: user.id, name, mode, images, settings, status: "processing", progress: 0, aiTaskId: "free:pending" })
       .returning();
     return NextResponse.json({ project });
   }

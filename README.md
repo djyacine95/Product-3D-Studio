@@ -317,10 +317,15 @@ A **webhook** is Stripe calling *our* server to say "this user just paid" or "th
 
 ### AI 3D models: free by default
 
-Out of the box, the app uses **TRELLIS**, a free open-source 3D AI from Microsoft, through its free public demo on Hugging Face. **One photo is enough**: the AI imagines the sides you didn't photograph.
+Out of the box, the app uses two free AIs, through their free public demos on Hugging Face. It picks one automatically:
+
+| Photos you upload | AI used | Result |
+| --- | --- | --- |
+| **Main photo + back, left and/or right** (recommended) | **Hunyuan3D-2mv** (Tencent) | Accurate shape, because the AI sees every side. Painted in the product's main color, measured from your main photo. About 40 s of GPU time. |
+| **Main photo only** | **TRELLIS** (Microsoft) | Colors from the photo, but the sides you didn't photograph are guessed. About 2 minutes of GPU time. |
 
 It's free, but shared with everyone, so there are limits:
-- Each model uses about **2 minutes** of GPU time, and free Hugging Face accounts get a few minutes per day, so about **2 free models per day**.
+- Free Hugging Face accounts get a few minutes of GPU time per day: roughly **5 multi-photo models** or **2 one-photo models per day**.
 - When the demo is busy you wait in line, and sometimes it is offline for a while. The app then shows a message and a **Try again** button.
 
 **Recommended (still free):** create your own Hugging Face token, so the daily quota is yours and not shared with everyone using your server:
@@ -342,8 +347,8 @@ For a real business, a paid service is more dependable. Add a Tripo key and the 
 
 With Tripo, each plan's monthly AI limit applies (`aiPerMonth` in `src/lib/plans.ts`: Free 2, Pro 20, Studio 80), because **you** pay for every model your users create.
 
-> 📚 **Learn:** compare the two engines:
-> - `src/lib/free3d.ts` (free): uses the **Gradio client** to call the Hugging Face demo, exactly like its web page does. The request stays open for 1–3 minutes, so `src/app/api/projects/[id]/generate/route.ts` sets `maxDuration = 300` (5 minutes).
+> 📚 **Learn:** compare the engines:
+> - `src/lib/free3d-multiview.ts` (free, several photos) and `src/lib/free3d.ts` (free, one photo): use the **Gradio client** to call the Hugging Face demos, exactly like their web pages do. The request stays open for 1–3 minutes, so `src/app/api/projects/[id]/generate/route.ts` sets `maxDuration = 300` (5 minutes).
 > - `src/lib/ai3d.ts` (Tripo): we **start** a task, then the editor **asks every 5 seconds** "is it done?" (this is called *polling*).
 > - Both copy the finished `.glb` file to our own storage right away, because the AI services delete their files after a short time.
 
@@ -379,9 +384,10 @@ Open http://localhost:3000 in your browser. 🎉
 
 **📸 Tips for a good 3D model**
 
-- **One photo is enough.** Show the whole product, well lit, with a slight angle from the front.
+- **Best result:** a main photo straight from the front, plus the **back, left and right**. The AI then sees every side.
+- **Only one photo?** Take it from a 3/4 angle (front and one side visible), so the AI can see the depth.
 - Use a **plain surface** with space around the product. The background is removed automatically.
-- Extra photos (back, left, right) are **optional** and don't need to be perfectly aligned. They help the AI get hidden parts right.
+- Keep the product in the **same position** for every photo, and move other objects out of the frame.
 - After each upload you see the cut-out on a checkered background. If part of the product is missing, take that photo again.
 
 **✏️ Editing and deleting**
@@ -631,7 +637,8 @@ Start with the easy ones:
 
 ## Credits
 
-- Free 3D AI: **TRELLIS** by Microsoft (MIT license), via the community demo `trellis-community/TRELLIS` on Hugging Face.
+- Free 3D AI (one photo): **TRELLIS** by Microsoft (MIT license), via the community demo `trellis-community/TRELLIS` on Hugging Face.
+- Free 3D AI (several photos): **Hunyuan3D-2mv** by Tencent, via the demo `tencent/Hunyuan3D-2mv` on Hugging Face. Tencent Hunyuan Community License: read it before using it in a commercial product.
 - Background removal model: **U²-Net** (u2netp) by Xuebin Qin et al., Apache-2.0 license.
 - Model runtime: **ONNX Runtime Web** by Microsoft, MIT license.
 

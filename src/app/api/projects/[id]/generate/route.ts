@@ -1,6 +1,8 @@
 /**
  * POST /api/projects/:id/generate
- * Builds the model with the FREE engine (TRELLIS on Hugging Face).
+ * Builds the model with the FREE engines on Hugging Face:
+ *  - main photo only           -> TRELLIS (colors from the photo, hidden sides guessed)
+ *  - plus back / left / right  -> Hunyuan3D-2mv (accurate shape, painted in the main color)
  * The editor calls this once when it opens a project that's waiting.
  * The request stays open for 1–3 minutes while the AI works, then saves the
  * 3D file. Body { retry: true } starts a failed project again.
@@ -11,6 +13,8 @@ import { db } from "@/db";
 import { projects } from "@/db/schema";
 import { auth } from "@/auth";
 import { generateFreeModel } from "@/lib/free3d";
+import { countExtraViews, generateMultiviewModel } from "@/lib/free3d-multiview";
+import { withDefaults } from "@/lib/settings";
 import { saveFile } from "@/lib/storage";
 
 // Allow this request to run for up to 5 minutes (the Vercel maximum on the free plan)
@@ -55,11 +59,19 @@ export async function POST(request: Request, { params }: Context) {
 
   try {
     if (!claimed.images.front) throw new Error("This product has no main photo.");
-    const glb = await generateFreeModel(claimed.images, (p) => void saveProgress(p));
+    const multiview = countExtraViews(claimed.images) > 0;
+    const glb = multiview
+      ? await generateMultiviewModel(claimed.images, (p) => void saveProgress(p))
+      : await generateFreeModel(claimed.images, (p) => void saveProgress(p));
     const modelUrl = await saveFile(`models/${id}.glb`, glb, "model/gltf-binary");
+
+    // The multi-photo AI returns a shape without colors: show it in the
+    // product's main color (measured from the main photo when it was uploaded).
+    const settings = multiview ? { ...withDefaults(claimed.settings), showPhotos: false } : claimed.settings;
+
     const [project] = await db
       .update(projects)
-      .set({ status: "ready", progress: 100, modelUrl, aiTaskId: "free:done", updatedAt: new Date() })
+      .set({ status: "ready", progress: 100, modelUrl, settings, aiTaskId: "free:done", updatedAt: new Date() })
       .where(eq(projects.id, id))
       .returning();
     return NextResponse.json({ project });

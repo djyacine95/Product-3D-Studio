@@ -1,6 +1,10 @@
 /**
- * FREE AI 3D MODELS (TRELLIS on Hugging Face)
- * -------------------------------------------
+ * FREE AI 3D MODELS, ONE PHOTO (TRELLIS on Hugging Face)
+ * ------------------------------------------------------
+ * Used when the product has only a main photo. With extra angles (back, left
+ * or right), src/lib/free3d-multiview.ts is used instead: its shape is much
+ * more accurate because nothing has to be guessed.
+ *
  * TRELLIS is an open-source AI from Microsoft (MIT license) that creates a
  * full 3D model from ONE photo. Hugging Face runs a free public demo of it
  * (a "Space") on shared GPUs, and we call that demo with the Gradio client,
@@ -30,7 +34,7 @@ const SPACE = process.env.FREE_3D_SPACE ?? "trellis-community/TRELLIS";
 export class FreeAiError extends Error {}
 
 /** Turns technical errors into messages the user can act on. */
-function friendlyError(message: string): FreeAiError {
+export function friendlyError(message: string): FreeAiError {
   const m = message.toLowerCase();
   if (m.includes("quota") || m.includes("exceeded") || m.includes("limit")) {
     return new FreeAiError(
@@ -44,7 +48,7 @@ function friendlyError(message: string): FreeAiError {
 }
 
 /** Reads one of our saved photos as a Blob the Gradio client can upload. */
-async function photoBlob(url: string) {
+export async function photoBlob(url: string) {
   const { data, contentType } = await readSavedFile(url);
   return new Blob([new Uint8Array(data)], { type: contentType || "image/png" });
 }
@@ -54,7 +58,7 @@ async function photoBlob(url: string) {
  * the "Multiple Images" tab is selected. (Looking it up by its label is safer
  * than guessing names like "/lambda_1", which change if the demo is edited.)
  */
-function findEndpoint(client: Client, label: string, event: string): string | null {
+export function findEndpoint(client: Client, label: string, event: string): string | null {
   type Config = {
     components?: { id: number; props?: { label?: string } }[];
     dependencies?: { api_name?: string | null; targets?: [number, string][] }[];
