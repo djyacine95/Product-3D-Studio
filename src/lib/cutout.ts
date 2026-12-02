@@ -126,7 +126,7 @@ export async function removeBackground(file: Blob): Promise<Blob> {
   }
   keepLargestBlob(alpha, w, h);
 
-  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1; // bounding box of the product
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++)
       if (alpha[y * w + x] > 128) {
@@ -139,14 +139,35 @@ export async function removeBackground(file: Blob): Promise<Blob> {
     throw new Error("We couldn't find the product in this photo. Try a plainer background.");
   }
 
-  const image = pctx.getImageData(0, 0, w, h);
-  for (let i = 0; i < w * h; i++) image.data[i * 4 + 3] = alpha[i];
-  pctx.putImageData(image, 0, 0);
-
+  // ---- 4. Cut the product out of the FULL-resolution photo ----
+  // (The mask was made on a smaller copy. If the product is small in the
+  // photo, cropping the original keeps much more detail for the 3D AI.)
+  const pad = Math.round(Math.max(x1 - x0, y1 - y0) * 0.02); // small margin
+  x0 = Math.max(0, x0 - pad);
+  y0 = Math.max(0, y0 - pad);
+  x1 = Math.min(w - 1, x1 + pad);
+  y1 = Math.min(h - 1, y1 + pad);
   const cw = x1 - x0 + 1, ch = y1 - y0 + 1;
-  const outScale = Math.min(1, MAX_OUTPUT / Math.max(cw, ch));
-  const out = canvas(Math.round(cw * outScale), Math.round(ch * outScale));
-  out.getContext("2d")!.drawImage(photo, x0, y0, cw, ch, 0, 0, out.width, out.height);
+  const toOriginal = 1 / scale; // small-copy pixels -> original pixels
+  const srcW = cw * toOriginal, srcH = ch * toOriginal;
+  const outScale = Math.min(1, MAX_OUTPUT / Math.max(srcW, srcH));
+  const out = canvas(Math.round(srcW * outScale), Math.round(srcH * outScale));
+  const octx = out.getContext("2d", { willReadFrequently: true })!;
+  octx.drawImage(bitmap, x0 * toOriginal, y0 * toOriginal, srcW, srcH, 0, 0, out.width, out.height);
+
+  // Scale the cleaned-up mask to the same size and use it as transparency
+  const alphaCanvas = canvas(w, h);
+  const actx = alphaCanvas.getContext("2d", { willReadFrequently: true })!;
+  const alphaImage = actx.createImageData(w, h);
+  for (let i = 0; i < w * h; i++) alphaImage.data.set([alpha[i], alpha[i], alpha[i], 255], i * 4);
+  actx.putImageData(alphaImage, 0, 0);
+  const maskOut = canvas(out.width, out.height);
+  const moctx = maskOut.getContext("2d", { willReadFrequently: true })!;
+  moctx.drawImage(alphaCanvas, x0, y0, cw, ch, 0, 0, out.width, out.height);
+  const maskPixels = moctx.getImageData(0, 0, out.width, out.height).data;
+  const result = octx.getImageData(0, 0, out.width, out.height);
+  for (let i = 0; i < out.width * out.height; i++) result.data[i * 4 + 3] = maskPixels[i * 4];
+  octx.putImageData(result, 0, 0);
 
   return new Promise((resolve, reject) =>
     out.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Could not save the cut-out"))), "image/png")
