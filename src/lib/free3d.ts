@@ -13,10 +13,11 @@
  *  - The demo is shared with everyone, so it can be busy or briefly offline.
  *
  * Steps: 0. "/start_session" creates our temporary folder on the demo
- *        1. One photo:   "/preprocess_image" crops and centers it (no GPU)
- *           More photos: we switch the demo to its "Multiple Images" tab and
- *                        "/preprocess_images" prepares them all. The AI then
- *                        uses every angle, so the back and sides come out right.
+ *        1. "/preprocess_image" crops and centers the main photo (no GPU)
+ *           (Optional, off by default: FREE_3D_MULTI_IMAGE=true switches the demo
+ *           to its "Multiple Images" mode and sends every photo. In our tests
+ *           with hand-held photos this gave WORSE shapes, because the photos
+ *           never line up perfectly. One good photo works best.)
  *        2. "/generate_and_extract_glb" builds the 3D model and returns a .glb file
  */
 import "server-only";
@@ -104,7 +105,8 @@ export async function generateFreeModel(
 
     let preparedImage: FileData | null = null;
     let preparedGallery: unknown[] = [];
-    const multiTab = urls.length > 1 ? findEndpoint(client, "Multiple Images", "select") : null;
+    const useAllPhotos = process.env.FREE_3D_MULTI_IMAGE === "true";
+    const multiTab = useAllPhotos && urls.length > 1 ? findEndpoint(client, "Multiple Images", "select") : null;
 
     if (multiTab) {
       // Same as clicking the "Multiple Images" tab on the demo's page

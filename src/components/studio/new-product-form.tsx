@@ -88,7 +88,10 @@ export function NewProductForm({
       <section className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
         <div>
           <h2 className="text-lg font-bold">Main photo</h2>
-          <p className="text-sm text-muted">The whole product, well lit. A slight angle from the front works best.</p>
+          <p className="text-sm text-muted">
+            The whole product, well lit, seen from a 3/4 angle (front and one side visible, slightly from above), so
+            the AI can see its depth.
+          </p>
           <div className="mt-3">
             <PhotoSlot {...slotProps("front")} large />
           </div>
@@ -96,8 +99,9 @@ export function NewProductForm({
         <div>
           <h2 className="text-lg font-bold">More angles (optional)</h2>
           <p className="text-sm text-muted">
-            They don&apos;t need to be perfect. Every extra angle, especially the back and sides, helps the AI get
-            the hidden parts right.
+            {engine === "free"
+              ? "Not used by the free AI model (one good photo works best). Used by Tripo and the quick outline shape."
+              : "They don't need to be perfect. Back, left and right help the AI get the shape exactly right."}
           </p>
           <div className="mt-3 grid grid-cols-3 gap-3">
             {EXTRA_SLOTS.map((slot) => (
@@ -136,7 +140,7 @@ export function NewProductForm({
               !aiAvailable
                 ? aiReason
                 : engine === "free"
-                  ? "Free: a complete 3D model from all your photos, in 1–3 minutes (about 2 per day)."
+                  ? "Free: a complete 3D model from your main photo, in 1–3 minutes (about 2 per day)."
                   : "A complete, realistic 3D model from your photos, ready in 1–3 minutes."
             }
           />
