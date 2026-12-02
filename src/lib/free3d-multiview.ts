@@ -37,6 +37,62 @@ function pageValue<T>(client: Client, label: string, fallback: T): T {
   return value === undefined || value === null ? fallback : (value as T);
 }
 
+const MODEL_FILE = /\.(glb|gltf)(\?|$)/i;
+
+/**
+ * Finds the 3D file in the demo's answer. Depending on its version, the demo
+ * returns it as a file (with a URL or only a server path), or only inside the
+ * HTML of its 3D viewer, which loads the file from the demo's "/static" folder.
+ */
+async function findModelUrl(outputs: unknown[], root: string, token?: string): Promise<string | null> {
+  const base = root.replace(/\/$/, "");
+  const htmlPages: string[] = [];
+
+  const visit = (value: unknown): string | null => {
+    if (!value) return null;
+    if (typeof value === "string") {
+      if (MODEL_FILE.test(value) && !value.includes("<")) return value.startsWith("http") ? value : `${base}/gradio_api/file=${value}`;
+      // A viewer page, e.g. <iframe src="/static/abc/white_mesh.html">
+      for (const match of value.matchAll(/(?:src|href)=["']([^"']+\.html)["']/g)) htmlPages.push(match[1]);
+      const inline = value.match(/["']([^"'\s]+\.glb)["']/);
+      if (inline) htmlPages.push(inline[1]);
+      return null;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        const found = visit(item);
+        if (found) return found;
+      }
+      return null;
+    }
+    if (typeof value === "object") {
+      const file = value as Partial<FileData> & { value?: unknown };
+      const name = String(file.url ?? file.path ?? file.orig_name ?? "");
+      if (MODEL_FILE.test(name)) {
+        if (file.url) return file.url;
+        if (file.path) return `${base}/gradio_api/file=${file.path}`;
+      }
+      return visit(file.value);
+    }
+    return null;
+  };
+
+  const direct = visit(outputs);
+  if (direct) return direct;
+
+  // No direct link: open the viewer page and read which .glb it loads.
+  for (const page of htmlPages) {
+    const pageUrl = new URL(page, `${base}/`).toString();
+    if (MODEL_FILE.test(pageUrl)) return pageUrl;
+    const res = await fetch(pageUrl, { headers: token ? { Authorization: `Bearer ${token}` } : {} }).catch(() => null);
+    if (!res?.ok) continue;
+    const html = await res.text();
+    const glb = html.match(/["']([^"'\s]+\.glb)["']/);
+    if (glb) return new URL(glb[1], pageUrl).toString();
+  }
+  return null;
+}
+
 /** Sends the front/back/left/right photos and returns the 3D shape as a .glb file. */
 export async function generateMultiviewModel(
   images: ProductImages,
@@ -87,14 +143,14 @@ export async function generateMultiviewModel(
     }
     if (!outputs) throw new Error("no result");
 
-    // Outputs: [3D file, viewer HTML, stats, seed]; take the .glb file
-    const file = outputs.find(
-      (o): o is FileData => !!o && typeof o === "object" && "url" in o && String((o as FileData).url).includes(".glb")
-    );
-    if (!file?.url) throw new Error("the result did not include a 3D file");
+    // Outputs: [3D file, viewer HTML, stats, seed]. Find the .glb file in them.
+    console.log("[free 3D] demo returned:", JSON.stringify(outputs).slice(0, 1500));
+    const root = (client.config as { root?: string } | undefined)?.root ?? "";
+    const glbUrl = await findModelUrl(outputs, root, token);
+    if (!glbUrl) throw new Error("the result did not include a 3D file");
 
     onProgress(90);
-    const res = await fetch(file.url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    const res = await fetch(glbUrl, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
     if (!res.ok) throw new Error(`could not download the 3D file (${res.status})`);
     return await res.arrayBuffer();
   } catch (error) {
