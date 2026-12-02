@@ -96,9 +96,8 @@ export function NewProductForm({
         <div>
           <h2 className="text-lg font-bold">More angles (optional)</h2>
           <p className="text-sm text-muted">
-            {engine === "free"
-              ? "Not needed for the AI model (it uses the main photo). Only used by the quick outline shape."
-              : "They don't need to be perfect. Back, left and right help the AI get the shape exactly right."}
+            They don&apos;t need to be perfect. Every extra angle, especially the back and sides, helps the AI get
+            the hidden parts right.
           </p>
           <div className="mt-3 grid grid-cols-3 gap-3">
             {EXTRA_SLOTS.map((slot) => (
@@ -137,7 +136,7 @@ export function NewProductForm({
               !aiAvailable
                 ? aiReason
                 : engine === "free"
-                  ? "Free: a complete 3D model from your main photo, in 1–3 minutes (about 2 per day)."
+                  ? "Free: a complete 3D model from all your photos, in 1–3 minutes (about 2 per day)."
                   : "A complete, realistic 3D model from your photos, ready in 1–3 minutes."
             }
           />

@@ -55,7 +55,7 @@ export async function POST(request: Request, { params }: Context) {
 
   try {
     if (!claimed.images.front) throw new Error("This product has no main photo.");
-    const glb = await generateFreeModel(claimed.images.front, (p) => void saveProgress(p));
+    const glb = await generateFreeModel(claimed.images, (p) => void saveProgress(p));
     const modelUrl = await saveFile(`models/${id}.glb`, glb, "model/gltf-binary");
     const [project] = await db
       .update(projects)

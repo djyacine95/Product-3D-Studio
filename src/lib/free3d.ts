@@ -13,12 +13,16 @@
  *  - The demo is shared with everyone, so it can be busy or briefly offline.
  *
  * Steps: 0. "/start_session" creates our temporary folder on the demo
- *        1. "/preprocess_image" crops and centers the photo (no GPU)
+ *        1. One photo:   "/preprocess_image" crops and centers it (no GPU)
+ *           More photos: we switch the demo to its "Multiple Images" tab and
+ *                        "/preprocess_images" prepares them all. The AI then
+ *                        uses every angle, so the back and sides come out right.
  *        2. "/generate_and_extract_glb" builds the 3D model and returns a .glb file
  */
 import "server-only";
 import { Client, handle_file, type FileData } from "@gradio/client";
 import { readSavedFile } from "./storage";
+import type { ProductImages } from "./settings";
 
 const SPACE = process.env.FREE_3D_SPACE ?? "trellis-community/TRELLIS";
 
@@ -38,12 +42,37 @@ function friendlyError(message: string): FreeAiError {
   return new FreeAiError(`The free 3D AI could not build this model: ${message}`);
 }
 
+/** Reads one of our saved photos as a Blob the Gradio client can upload. */
+async function photoBlob(url: string) {
+  const { data, contentType } = await readSavedFile(url);
+  return new Blob([new Uint8Array(data)], { type: contentType || "image/png" });
+}
+
 /**
- * Sends one photo to the free TRELLIS demo and returns the finished .glb file.
+ * Finds the API name of an event in the demo's page, e.g. what happens when
+ * the "Multiple Images" tab is selected. (Looking it up by its label is safer
+ * than guessing names like "/lambda_1", which change if the demo is edited.)
+ */
+function findEndpoint(client: Client, label: string, event: string): string | null {
+  type Config = {
+    components?: { id: number; props?: { label?: string } }[];
+    dependencies?: { api_name?: string | null; targets?: [number, string][] }[];
+  };
+  const config = client.config as unknown as Config | undefined;
+  const component = config?.components?.find((c) => c.props?.label === label);
+  const dependency = config?.dependencies?.find((d) =>
+    d.targets?.some(([id, ev]) => id === component?.id && ev === event)
+  );
+  return dependency?.api_name ? `/${dependency.api_name}` : null;
+}
+
+/**
+ * Sends the product photos to the free TRELLIS demo and returns the finished
+ * .glb file. Uses all photos when there are several, so every side is right.
  * `onProgress` receives a number from 0 to 100 while the model is being made.
  */
 export async function generateFreeModel(
-  photoUrl: string,
+  images: ProductImages,
   onProgress: (percent: number) => void
 ): Promise<ArrayBuffer> {
   const token = process.env.HF_TOKEN as `hf_${string}` | undefined;
@@ -65,17 +94,33 @@ export async function generateFreeModel(
       // Some versions of the demo don't have this step; that's fine.
     });
 
-    // 1. Prepare the photo (our photos already have their background removed)
-    const { data, contentType } = await readSavedFile(photoUrl);
-    const photo = new Blob([new Uint8Array(data)], { type: contentType || "image/png" });
+    // 1. Prepare the photos (ours already have their background removed).
+    //    Main photo first, then the other angles.
+    const urls = (["front", "back", "left", "right", "top", "bottom"] as const)
+      .map((view) => images[view])
+      .filter((url): url is string => Boolean(url));
+    if (urls.length === 0) throw new Error("no photo to build from");
     onProgress(5);
-    const prepared = await client.predict("/preprocess_image", { image: handle_file(photo) });
-    const preparedImage = (prepared.data as FileData[])[0];
+
+    let preparedImage: FileData | null = null;
+    let preparedGallery: unknown[] = [];
+    const multiTab = urls.length > 1 ? findEndpoint(client, "Multiple Images", "select") : null;
+
+    if (multiTab) {
+      // Same as clicking the "Multiple Images" tab on the demo's page
+      await client.predict(multiTab, {});
+      const gallery = await Promise.all(urls.map(async (url) => ({ image: handle_file(await photoBlob(url)), caption: null })));
+      const prepared = await client.predict("/preprocess_images", { images: gallery });
+      preparedGallery = (prepared.data as unknown[][])[0];
+    } else {
+      const prepared = await client.predict("/preprocess_image", { image: handle_file(await photoBlob(urls[0])) });
+      preparedImage = (prepared.data as FileData[])[0];
+    }
 
     // 2. Generate the 3D model (this is the slow, GPU part)
     const job = client.submit("/generate_and_extract_glb", {
       image: preparedImage,
-      multiimages: [],
+      multiimages: preparedGallery,
       seed: Math.floor(Math.random() * 1_000_000),
       ss_guidance_strength: 7.5,
       ss_sampling_steps: 12,
