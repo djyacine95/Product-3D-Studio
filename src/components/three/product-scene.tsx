@@ -15,6 +15,7 @@ import { ContactShadows, Environment, Lightformer, OrbitControls, useGLTF } from
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { FINISHES, type EditorSettings, type Lighting, type ProductImages, type ViewSlot } from "@/lib/settings";
 import { buildHull, type HullMesh, type Silhouette } from "@/lib/hull";
+import { removeFloaters } from "@/lib/mesh-cleanup";
 
 export type SceneHandle = {
   exportGlb: () => Promise<Blob>;
@@ -282,6 +283,11 @@ function AiModel({ url, settings }: { url: string; settings: EditorSettings }) {
   // and scale it so its biggest side is BASE_HEIGHT units.
   const { model, baseScale, offset } = useMemo(() => {
     const model = gltf.scene.clone(true);
+    // Remove small loose fragments the AI sometimes leaves next to the object
+    model.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh) mesh.geometry = removeFloaters(mesh.geometry);
+    });
     const box = new THREE.Box3().setFromObject(model);
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());

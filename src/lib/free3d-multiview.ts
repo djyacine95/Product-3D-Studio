@@ -123,7 +123,9 @@ export async function generateMultiviewModel(
       steps: pageValue(client, "Inference Steps", 5),
       guidance_scale: pageValue(client, "Guidance Scale", 5),
       seed: 1234,
-      octree_resolution: pageValue(client, "Octree Resolution", 256),
+      // Higher than the page's 256: keeps thin parts (legs, frames) in one piece.
+      // 380 is the value the model's authors use in their own examples.
+      octree_resolution: 380,
       check_box_rembg: false,
       num_chunks: pageValue(client, "Number of Chunks", 8000),
       randomize_seed: true,
