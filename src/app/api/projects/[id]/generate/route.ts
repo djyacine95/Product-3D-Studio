@@ -65,9 +65,9 @@ export async function POST(request: Request, { params }: Context) {
       : await generateFreeModel(claimed.images, (p) => void saveProgress(p));
     const modelUrl = await saveFile(`models/${id}.glb`, glb, "model/gltf-binary");
 
-    // The multi-photo AI returns a shape without colors: show it in the
-    // product's main color (measured from the main photo when it was uploaded).
-    const settings = multiview ? { ...withDefaults(claimed.settings), showPhotos: false } : claimed.settings;
+    // The multi-photo AI returns a shape without colors. The editor paints it
+    // with the product photos, so start with "Original" colors (no tint).
+    const settings = multiview ? { ...withDefaults(claimed.settings), color: "#ffffff", showPhotos: true } : claimed.settings;
 
     const [project] = await db
       .update(projects)

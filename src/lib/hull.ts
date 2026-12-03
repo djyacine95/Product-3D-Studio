@@ -39,7 +39,7 @@ const PAD = 2; // empty voxels around the object so the surface can close
 // ------------------------------------------------------------------
 
 /** Bilinear sample of a photo at (u, v) in 0..1. Returns [r, g, b, a] in 0..1. */
-function sample(img: Silhouette, u: number, v: number): [number, number, number, number] {
+export function sample(img: Silhouette, u: number, v: number): [number, number, number, number] {
   const x = Math.min(Math.max(u * img.width - 0.5, 0), img.width - 1);
   const y = Math.min(Math.max(v * img.height - 0.5, 0), img.height - 1);
   const x0 = Math.floor(x), y0 = Math.floor(y);
@@ -59,7 +59,7 @@ function sample(img: Silhouette, u: number, v: number): [number, number, number,
  * Color sample that ignores transparent pixels. (Browsers store fully
  * transparent pixels as black, so a normal average would add dark edges.)
  */
-function sampleColor(img: Silhouette, u: number, v: number): [number, number, number, number] {
+export function sampleColor(img: Silhouette, u: number, v: number): [number, number, number, number] {
   const x = Math.min(Math.max(u * img.width - 0.5, 0), img.width - 1);
   const y = Math.min(Math.max(v * img.height - 0.5, 0), img.height - 1);
   const x0 = Math.floor(x), y0 = Math.floor(y);

@@ -321,7 +321,7 @@ Out of the box, the app uses two free AIs, through their free public demos on Hu
 
 | Photos you upload | AI used | Result |
 | --- | --- | --- |
-| **Main photo + back, left and/or right** (recommended) | **Hunyuan3D-2mv** (Tencent) | Accurate shape, because the AI sees every side. Painted in the product's main color, measured from your main photo. About 40 s of GPU time. |
+| **Main photo + back, left and/or right** (recommended) | **Hunyuan3D-2mv** (Tencent) | Accurate shape, because the AI sees every side. The app then paints your photos onto it (`src/lib/photo-paint.ts`), so it looks like the real product. About 40 s of GPU time. |
 | **Main photo only** | **TRELLIS** (Microsoft) | Colors from the photo, but the sides you didn't photograph are guessed. About 2 minutes of GPU time. |
 
 It's free, but shared with everyone, so there are limits:
@@ -542,7 +542,15 @@ This is the most interesting file. It uses a classic computer-vision idea called
 3. **Surface Nets** turns the voxels into a triangle **mesh**, and smoothing removes the "Lego" steps.
 4. **Painting:** every point of the surface takes its color from the photo that looks at it most directly.
 
-> 🧠 The limits of this method: the photos must be taken straight on and line up with each other, and it can only see outlines, so a hollow (like the inside of a cup) gets filled in. That's why the AI 3D model is the recommended option, and this one is the free fallback.
+### 5b. Painting a 3D shape with the photos: `src/lib/photo-paint.ts`
+
+The multi-photo AI returns a shape without colors. To make it look real, we project the photos onto it, like slide projectors around the object:
+
+1. **Which way is the front?** We try all **24 quarter-turn rotations** of the shape, draw its outline from the front, back, left and right, and keep the rotation whose outlines best match the photos ("intersection over union").
+2. **Who sees what?** A small depth map per photo tells us which surface points each camera can actually see, so hidden parts don't copy the color of what's in front of them.
+3. **Paint:** every point takes its color from the photos that face it most directly. Points no photo sees get the product's average color.
+
+> 🧠 The limits of the outline method: the photos must be taken straight on and line up with each other, and it can only see outlines, so a hollow (like the inside of a cup) gets filled in. That's why the AI 3D model is the recommended option, and this one is the free fallback.
 
 ### 6. The 3D scene: `src/components/three/product-scene.tsx`
 

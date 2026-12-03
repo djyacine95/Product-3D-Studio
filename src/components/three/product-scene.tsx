@@ -16,6 +16,7 @@ import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { FINISHES, type EditorSettings, type Lighting, type ProductImages, type ViewSlot } from "@/lib/settings";
 import { buildHull, type HullMesh, type Silhouette } from "@/lib/hull";
 import { removeFloaters } from "@/lib/mesh-cleanup";
+import { paintFromPhotos } from "@/lib/photo-paint";
 
 export type SceneHandle = {
   exportGlb: () => Promise<Blob>;
@@ -155,7 +156,7 @@ function ModelGroup({ settings, images, silhouettes, modelUrl, handleRef, onBuil
   return (
     <group ref={group} name="product">
       {modelUrl ? (
-        <AiModel url={modelUrl} settings={settings} />
+        <AiModel url={modelUrl} settings={settings} images={images} />
       ) : (
         <PhotoModel settings={settings} images={images} silhouettes={silhouettes} onBuilt={onBuilt} />
       )}
@@ -276,8 +277,9 @@ function PhotoModel({
 // ------------------------------------------------------------------
 // AI mode
 // ------------------------------------------------------------------
-function AiModel({ url, settings }: { url: string; settings: EditorSettings }) {
+function AiModel({ url, settings, images }: { url: string; settings: EditorSettings; images?: ProductImages }) {
   const gltf = useGLTF(url);
+  const [painted, setPainted] = useState(false);
 
   // Copy the model so our changes don't affect the cached original,
   // and scale it so its biggest side is BASE_HEIGHT units.
@@ -286,7 +288,10 @@ function AiModel({ url, settings }: { url: string; settings: EditorSettings }) {
     // Remove small loose fragments the AI sometimes leaves next to the object
     model.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
-      if (mesh.isMesh) mesh.geometry = removeFloaters(mesh.geometry);
+      if (!mesh.isMesh) return;
+      mesh.geometry = removeFloaters(mesh.geometry);
+      // Some AI files have no "normals" (surface directions): compute smooth ones
+      if (!mesh.geometry.getAttribute("normal")) mesh.geometry.computeVertexNormals();
     });
     const box = new THREE.Box3().setFromObject(model);
     const size = box.getSize(new THREE.Vector3());
@@ -303,6 +308,60 @@ function AiModel({ url, settings }: { url: string; settings: EditorSettings }) {
     return { model, baseScale, offset };
   }, [gltf.scene]);
 
+  // Shapes without colors (from the multi-photo AI): paint them with the
+  // product photos, so they look like the real product (see lib/photo-paint.ts).
+  useEffect(() => {
+    let hasTexture = false;
+    model.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      // Already colored (an image texture or colors per point): keep its own colors
+      if (mesh.isMesh && ((mesh.material as THREE.MeshStandardMaterial).map || mesh.geometry.getAttribute("color"))) hasTexture = true;
+    });
+    if (hasTexture || !images?.front) return;
+
+    let cancelled = false;
+    (async () => {
+      const slots = (["front", "back", "left", "right"] as const).filter((slot) => images[slot]);
+      const pixels = Object.fromEntries(await Promise.all(slots.map(async (slot) => [slot, await loadPixels(images[slot]!)])));
+
+      // Gather every vertex of the model (in the model's own coordinates)
+      model.updateMatrixWorld(true);
+      const meshes: THREE.Mesh[] = [];
+      model.traverse((obj) => (obj as THREE.Mesh).isMesh && meshes.push(obj as THREE.Mesh));
+      const total = meshes.reduce((n, m) => n + m.geometry.getAttribute("position").count, 0);
+      const positions = new Float32Array(total * 3), normals = new Float32Array(total * 3);
+      const p = new THREE.Vector3(), n = new THREE.Vector3(), normalMatrix = new THREE.Matrix3();
+      let offset = 0;
+      for (const mesh of meshes) {
+        const pos = mesh.geometry.getAttribute("position"), nor = mesh.geometry.getAttribute("normal");
+        normalMatrix.getNormalMatrix(mesh.matrixWorld);
+        for (let i = 0; i < pos.count; i++, offset++) {
+          p.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+          n.fromBufferAttribute(nor, i).applyMatrix3(normalMatrix).normalize();
+          positions.set([p.x, p.y, p.z], offset * 3);
+          normals.set([n.x, n.y, n.z], offset * 3);
+        }
+      }
+
+      await new Promise((r) => setTimeout(r, 30)); // let the page draw first
+      const result = paintFromPhotos(positions, normals, pixels);
+      if (!result || cancelled) return;
+
+      offset = 0;
+      for (const mesh of meshes) {
+        const count = mesh.geometry.getAttribute("position").count;
+        mesh.geometry.setAttribute("color", new THREE.BufferAttribute(result.colors.slice(offset * 3, (offset + count) * 3), 3));
+        mesh.userData.painted = true;
+        offset += count;
+      }
+      setPainted(true);
+    })().catch((error) => console.error("Could not paint the model with the photos", error));
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model, JSON.stringify(images ?? {})]);
+
   // Re-style every mesh when the settings change
   useEffect(() => {
     model.traverse((obj) => {
@@ -313,7 +372,8 @@ function AiModel({ url, settings }: { url: string; settings: EditorSettings }) {
       const material = makeMaterial(settings, original.map, hasVertexColors);
       if (settings.showPhotos) {
         // Keep the model's own base color, tinted by the chosen color
-        if (original.color) material.color.copy(original.color).multiply(new THREE.Color(settings.color));
+        // (painted models get their colors from the photos instead)
+        if (original.color && !mesh.userData.painted) material.color.copy(original.color).multiply(new THREE.Color(settings.color));
         material.normalMap = original.normalMap ?? null;
         material.roughnessMap = original.roughnessMap ?? null;
         material.metalnessMap = original.metalnessMap ?? null;
@@ -321,7 +381,7 @@ function AiModel({ url, settings }: { url: string; settings: EditorSettings }) {
       if (mesh.material !== original) (mesh.material as THREE.Material).dispose();
       mesh.material = material;
     });
-  }, [model, settings]);
+  }, [model, settings, painted]);
 
   return (
     <group position={[offset.x * settings.width, -0.85 + offset.y * settings.height, offset.z * settings.depth]}>
