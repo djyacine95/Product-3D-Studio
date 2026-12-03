@@ -9,6 +9,9 @@
  *   model is its "front". We try all 24 ways a shape can be rotated by
  *   quarter turns, draw its outline as seen from the front, back, left and
  *   right, and keep the rotation whose outlines best match the photos.
+ * Step 1b, line up each photo: hand-held photos are never perfectly framed,
+ *   so for each photo we try small shifts and stretches and keep the one
+ *   whose outline matches the shape best.
  * Step 2, paint: every point of the surface takes its color from the photo
  *   that faces it most directly (like in src/lib/hull.ts), but only from
  *   photos that can actually SEE it: a point hidden behind another part
@@ -64,6 +67,11 @@ function outline(points: [number, number][]): Uint8Array {
     grid[r * GRID + c] = 1;
   }
   // Grow by one cell so a dense cloud of points becomes a filled shape
+  return grow(grid);
+}
+
+/** Grows a shape on the grid by one cell in every direction. */
+function grow(grid: Uint8Array): Uint8Array {
   const out = new Uint8Array(grid);
   for (let r = 0; r < GRID; r++)
     for (let c = 0; c < GRID; c++)
@@ -78,6 +86,59 @@ function photoOutline(img: Silhouette): Uint8Array {
   for (let r = 0; r < GRID; r++)
     for (let c = 0; c < GRID; c++) grid[r * GRID + c] = sample(img, (c + 0.5) / GRID, (r + 0.5) / GRID)[3] > 0.5 ? 1 : 0;
   return grid;
+}
+
+type Fit = { sx: number; sy: number; ox: number; oy: number };
+
+/**
+ * Finds the small stretch (sx, sy) and shift (ox, oy) that best lines up the
+ * shape's outline with the photo's outline. The match is measured both ways
+ * (shape -> photo and photo -> shape), so shrinking or growing too much can't cheat.
+ */
+function bestFit(shape: Uint8Array, photo: Uint8Array): Fit {
+  const at = (grid: Uint8Array, u: number, v: number) =>
+    u < 0 || u >= 1 || v < 0 || v >= 1 ? 0 : grid[Math.floor(v * GRID) * GRID + Math.floor(u * GRID)];
+  const score = (t: Fit) => {
+    let both1 = 0, either1 = 0, both2 = 0, either2 = 0;
+    for (let r = 0; r < GRID; r++)
+      for (let c = 0; c < GRID; c++) {
+        const u = (c + 0.5) / GRID, v = (r + 0.5) / GRID;
+        // shape cell -> where it lands in the photo
+        const a = shape[r * GRID + c], b = at(photo, 0.5 + (u - 0.5) * t.sx + t.ox, 0.5 + (v - 0.5) * t.sy + t.oy);
+        both1 += a & b;
+        either1 += a | b;
+        // photo cell -> where it comes from on the shape
+        const p = photo[r * GRID + c], q = at(shape, 0.5 + (u - 0.5 - t.ox) / t.sx, 0.5 + (v - 0.5 - t.oy) / t.sy);
+        both2 += p & q;
+        either2 += p | q;
+      }
+    return (either1 ? both1 / either1 : 0) + (either2 ? both2 / either2 : 0);
+  };
+  const identity: Fit = { sx: 1, sy: 1, ox: 0, oy: 0 };
+  const identityScore = score(identity);
+  let best = identity;
+  let bestScore = identityScore;
+  // Coarse search, then a finer search around the best result
+  for (const [range, stepS, rangeO, stepO] of [
+    [0.12, 0.04, 0.1, 0.025],
+    [0.03, 0.01, 0.02, 0.005],
+  ]) {
+    const center = best;
+    for (let sx = center.sx - range; sx <= center.sx + range + 1e-9; sx += stepS)
+      for (let sy = center.sy - range; sy <= center.sy + range + 1e-9; sy += stepS)
+        for (let ox = center.ox - rangeO; ox <= center.ox + rangeO + 1e-9; ox += stepO)
+          for (let oy = center.oy - rangeO; oy <= center.oy + rangeO + 1e-9; oy += stepO) {
+            const t = { sx, sy, ox, oy };
+            const value = score(t);
+            if (value > bestScore) {
+              bestScore = value;
+              best = t;
+            }
+          }
+  }
+  // Only accept a correction that clearly helps: tiny "improvements" are just
+  // noise from the coarse grid and would shift a well-framed photo.
+  return bestScore - identityScore > 0.04 ? best : identity;
 }
 
 /** "Intersection over union": 1 = identical shapes, 0 = no overlap. */
@@ -126,10 +187,28 @@ export function paintFromPhotos(positions: Float32Array, normals: Float32Array, 
     if (score > best.score) best = { rotation, score };
   }
 
-  // ---- Step 2: paint every vertex from the photos that face it ----
+  // ---- Step 1b: fine-tune where each photo lands on the shape ----
   const rotated: Vec3[] = [];
   for (let i = 0; i < count; i++) rotated.push(apply(best.rotation, positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]));
   const { min, size } = boundsOf(rotated);
+  const sampled = rotated.filter((_, i) => i % step === 0);
+  const fit = new Map<ViewSlot, Fit>();
+  for (const v of views) {
+    const shape = outline(
+      sampled.map((p) => v.uv((p[0] - min[0]) / size[0], (p[1] - min[1]) / size[1], (p[2] - min[2]) / size[2]))
+    );
+    // The shape's outline was grown by one cell (see outline()), so grow the
+    // photo's outline the same way: otherwise the fit would be biased.
+    fit.set(v.slot, bestFit(shape, grow(photoGrids.get(v.slot)!)));
+  }
+  // Photo position of a point: the view's projection, then the fine-tuning
+  const photoUv = (v: (typeof VIEWS)[number], f: Vec3): [number, number] => {
+    const [u, vv] = v.uv(...f);
+    const t = fit.get(v.slot)!;
+    return [0.5 + (u - 0.5) * t.sx + t.ox, 0.5 + (vv - 0.5) * t.sy + t.oy];
+  };
+
+  // ---- Step 2: paint every vertex from the photos that face it ----
   const toLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
   const colors = new Float32Array(count * 3);
   const norm = (p: Vec3): Vec3 => [(p[0] - min[0]) / size[0], (p[1] - min[1]) / size[1], (p[2] - min[2]) / size[2]];
@@ -166,9 +245,22 @@ export function paintFromPhotos(positions: Float32Array, normals: Float32Array, 
         // than one that sees it at a steep angle (which would smear the colors).
         const w = pass === 0 ? Math.pow(Math.max(0, facing), 4) * (visible(v, f) ? 1 : 0) : 1;
         if (w <= 0) continue;
-        const [u, vv] = v.uv(...f);
-        const s = sampleColor(images[v.slot]!, Math.min(Math.max(u, 0), 1), Math.min(Math.max(vv, 0), 1));
-        const weight = w * s[3] * s[3];
+        const [u, vv] = photoUv(v, f);
+        if (u < 0 || u > 1 || vv < 0 || vv > 1) continue;
+        const s = sampleColor(images[v.slot]!, u, vv);
+        // Ignore the soft edge of the cut-out (it mixes product and background):
+        // use the lowest transparency found a little around the point.
+        const e = 0.012;
+        const edge = Math.min(
+          s[3],
+          sample(images[v.slot]!, Math.min(1, u + e), vv)[3],
+          sample(images[v.slot]!, Math.max(0, u - e), vv)[3],
+          sample(images[v.slot]!, u, Math.min(1, vv + e))[3],
+          sample(images[v.slot]!, u, Math.max(0, vv - e))[3]
+        );
+        // Clean inside pixels count fully; edge pixels count much less, but
+        // are still better than no photo color at all.
+        const weight = w * (Math.pow(edge, 4) + 0.03 * s[3] * s[3]);
         r += s[0] * weight;
         g += s[1] * weight;
         b += s[2] * weight;
