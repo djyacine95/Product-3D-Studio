@@ -1,6 +1,4 @@
-// Drizzle Kit configuration.
-// It tells Drizzle where our tables are described and which database to use.
-// Run `npm run db:push` to create/update the tables in your database.
+
 import { config } from "dotenv";
 
 // Load our secrets from .env.local (the same file Next.js uses).
